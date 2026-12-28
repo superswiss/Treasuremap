@@ -1,6 +1,6 @@
 # Treasure hunt setup checklist
 
-Fill in open game details in [Guided setup](setup.html) or [hunt-settings.json](content/hunt-settings.json). Guided setup lists missing fields as you update the draft.
+Fill in open game details in [Guided setup](../setup.html) or [hunt-settings.json](../content/hunt-settings.json). Guided setup lists missing fields as you update the draft.
 
 ## Operation STEVE
 
@@ -19,7 +19,7 @@ The Journal receives passphrase pieces at Nosy T, after the sensor sweep, and at
 | The Enzone | [Location riddle and accepted answer] · [Chip hiding spot] · [Prize and its hiding spot] | [Tool or ability] |
 
 - [ ] Print one Quantum AI chip prop per mission stop. Choose the printable design or supply the model file.
-- [ ] Print the [three ready-to-use Heat Scanner QR codes](assets/quantum-chip-qr-sheet.svg) for Nosy T, Lake Mystery, and GATOR. Mount each label on its matching chip and keep the white border around the code.
+- [ ] Print the [three ready-to-use Heat Scanner QR codes](../assets/quantum-chip-qr-sheet.svg) for Nosy T, Lake Mystery, and GATOR. Mount each label on its matching chip and keep the white border around the code.
 - [ ] Make labels for SNAVE, Pool Data Center, Pool Control Cell, and The Enzone using **Organizer access → Printable marker links** on the deployed site. Include the plain marker codes under the QR labels for manual entry.
 - [ ] Mount each QR on its matching chip. Walk the route and try each physical QR in the Heat Scanner on the phones players will use.
 - [ ] Walk-test the configured pins for SNAVE, Nosy T, Lake Mystery, GATOR, the pool, Alpha/Bravo/Charlie, the Pool Control Cell, and The Enzone.
@@ -56,7 +56,7 @@ This version saves independently on each device. Progress codes transfer a team�
 
 ## Deployment
 
-Provide your GitHub username and desired repository name if you want help with exact URLs, or a link to an existing game repository. Demos can be published immediately while real hunts remain locked pending setup. See README.md for the complete deployment process.
+Provide your GitHub username and desired repository name if you want help with exact URLs, or a link to an existing game repository. Demos can be published immediately while real hunts remain locked pending setup. See the [README](../README.md) for the complete deployment process.
 
 ## Copy-and-paste reply
 

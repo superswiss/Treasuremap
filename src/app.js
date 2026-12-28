@@ -1,9 +1,9 @@
-import {createHunts} from './adventures/hunts.js';
-import {normalize,coordinates,distance,freshState,validateState,encodeShortProgress,decodeProgress,withinRange,settingsProblems} from './lib/core.js';
-import {encodeSignal,encodeRepeatedSignal,decodeSignal,wavBytes} from './lib/cipher.js';
-import {photosFor,addPhoto,deletePhoto} from './lib/photos.js';
-import {parseSetupConfig} from './lib/setup-config.js';
-import {earnedJournalEntries,howellShutdownPhrase} from './lib/howell-route.js';
+import {createHunts} from '../adventures/hunts.js';
+import {normalize,coordinates,distance,freshState,validateState,encodeShortProgress,decodeProgress,withinRange,settingsProblems} from '../lib/core.js';
+import {encodeSignal,encodeRepeatedSignal,decodeSignal,wavBytes} from '../lib/cipher.js';
+import {photosFor,addPhoto,deletePhoto} from '../lib/photos.js';
+import {parseSetupConfig} from '../lib/setup-config.js';
+import {earnedJournalEntries,howellShutdownPhrase} from '../lib/howell-route.js';
 
 const app=document.querySelector('#app'), modal=document.querySelector('#modal'), modalBody=document.querySelector('#modal-body');
 const checkIn=document.querySelector('#arrival-check-in');
@@ -1073,7 +1073,7 @@ function showHeatScanner(){
     stopHeatScanner=null;
   };
   function loadHologram(){
-    loadingHologram??=import('./lib/heat-ar/qr-hologram.js').then(({createQRHologram})=>{
+    loadingHologram??=import('../lib/heat-ar/qr-hologram.js').then(({createQRHologram})=>{
       if(session.signal.aborted)return;
       hologram=createQRHologram(preview,s.chipNumber,s.token);
       return hologram;
@@ -1179,13 +1179,13 @@ function showHeatScanner(){
       preview.classList.add('live');
       update();
       if(!active){
-        if(hunt.id==='howell')import('./lib/heat-ar/hologram.js')
+        if(hunt.id==='howell')import('../lib/heat-ar/hologram.js')
           .then(({startHeatTracking})=>startHeatTracking(video,preview,tracking.signal,{chipState:()=> 'locked',onTracking:message=>{if(!tracking.signal.aborted)update(message);}}))
           .catch(()=>{if(!tracking.signal.aborted)update();});
         return;
       }
       // jsQR 1.4.0 is bundled locally so the camera scanner also works in browsers without BarcodeDetector.
-      await Promise.all([import('./lib/qr/jsQR.js'),loadHologram()]);
+      await Promise.all([import('../lib/qr/jsQR.js'),loadHologram()]);
       if(tracking.signal.aborted)return;
       const frame=document.createElement('canvas'), context=frame.getContext('2d',{willReadFrequently:true});
       let missed=0;

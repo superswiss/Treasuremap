@@ -1,7 +1,7 @@
 /* Howell Creek's field terminal. Other adventures keep their own visual language. */
 @font-face {
   font-family: Silkscreen;
-  src: url('assets/fonts/silkscreen-latin-400-normal.woff2') format('woff2');
+  src: url('../assets/fonts/silkscreen-latin-400-normal.woff2') format('woff2');
   font-display: swap;
 }
 

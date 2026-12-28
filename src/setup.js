@@ -1,6 +1,6 @@
-import {coordinates,settingsProblems} from './lib/core.js';
-import {parseSetupConfig} from './lib/setup-config.js';
-import {howellRoute} from './lib/howell-route.js';
+import {coordinates,settingsProblems} from '../lib/core.js';
+import {parseSetupConfig} from '../lib/setup-config.js';
+import {howellRoute} from '../lib/howell-route.js';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const DRAFT='hidden-trails:setup-draft',LIVE='hidden-trails:settings';

@@ -23,7 +23,7 @@ The server rebuilds `dist/` at startup. After changing source files, stop and re
 
 ## Configure a real hunt
 
-Fill in [SETUP-CHECKLIST.md](SETUP-CHECKLIST.md), or send those details in chat. The summaries did not include the original pirate coordinates, questions, answers, or React CipherWave source. Pirate demo questions are placeholders; the audio implementation is new.
+Fill in [SETUP-CHECKLIST.md](docs/SETUP-CHECKLIST.md), or send those details in chat. The summaries did not include the original pirate coordinates, questions, answers, or React CipherWave source. Pirate demo questions are placeholders; the audio implementation is new.
 
 Open **Organizer access** at the bottom of the app. The initial PIN is **1980**. Choose **Setup & readiness** to see missing information and edit the settings JSON. Save on this device to test locally.
 
@@ -51,7 +51,7 @@ Choose either route below. This project has not been published by this work.
 
 ### Option B: automatic deployment from source
 
-1. Add the game source to a repository whose default branch is `main`: index.html, style.css, app.js, package.json, .gitignore, .github/workflows/pages.yml, adventures/, lib/, content/, audio/steve/, tools/, and tests/. Documentation is optional.
+1. Add the game source to a repository whose default branch is `main`: index.html, setup.html, package.json, .gitignore, .github/workflows/pages.yml, src/, adventures/, lib/, assets/, content/, audio/, tools/, and tests/. Documentation is optional.
 2. Review the files before uploading. The unrelated PDF in this workspace is not game content. Avoid a blanket `git add .` without reviewing what it includes.
 3. In **Settings → Pages → Build and deployment → Source**, choose **GitHub Actions**.
 4. Open **Actions → Publish Hidden Trails → Run workflow**, or push another commit to main.
@@ -61,7 +61,7 @@ Official instructions: [Pages publishing sources](https://docs.github.com/en/pag
 
 ## Before inviting players
 
-- Complete the readiness list in guided setup. The [running checklist](SETUP-CHECKLIST.md) also tracks physical props and placement.
+- Complete the readiness list in guided setup. The [running checklist](docs/SETUP-CHECKLIST.md) also tracks physical props and placement.
 - Test check-in, the two chimes, and the pool sweep outdoors on the actual phone. The default Howell check-in radius is about 10 yards.
 - Print the [ready-to-use QR labels for Nosy T, Lake Mystery, and GATOR](assets/quantum-chip-qr-sheet.svg). For the other stops, open **Organizer access → Printable marker links** on the deployed site. Mount the labels on their matching chips and include the plain marker codes.
 - Scan the chips with the in-app Heat Scanner. Position the pool props and sensors along approved paths away from water and equipment.
