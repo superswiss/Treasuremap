@@ -85,6 +85,7 @@ try{
   assert.equal(await page.locator('#mission-message-notification').isVisible(),false);
   const openingPalette=await palette();assert.equal(openingPalette,'#f3f7ee');
   await verifyNarration('01-mission-activation.wav');await click('Map');
+  assert.equal(await page.locator('#toggle-underground-map').count(),0);
   assert.deepEqual(await page.locator('#map .sensor-pin').allTextContents(),['1','2','3']);
   assert.equal(await page.locator('#map .checkpoint-pin.complete').count(),0);
   for(const label of ['Sensor Alpha','Sensor Bravo','Sensor Charlie','Pool Data Center · Sensor sweep','Pool control cell · Rogue processor']){
@@ -147,7 +148,19 @@ try{
   await expectText('Checkpoint complete · Lake Mystery');
   await click('Continue the mission →');await click('Open sensor map');
   assert.deepEqual(await page.locator('#sensor-map .sensor-pin').allTextContents(),['1','2','3']);
-  await click('Hide sensor map');await click('Simulate arrival');await click('Begin sensor sweep');
+  await click('Hide sensor map');
+  assert.equal(await page.locator('#pool-map-access').isVisible(),false);
+  await click('Simulate arrival');await click('Open underground map');
+  await expectText('Underground network');
+  assert.equal(await page.locator('#map .underground-node').count(),7);
+  assert.equal(await page.locator('#map .underground-link').count(),6);
+  const centerLabel='AI Datacenter · 30 ft below the pool';
+  await page.locator('#map').getByTitle(centerLabel,{exact:true}).click();
+  await page.locator('#map .leaflet-popup').getByText(centerLabel,{exact:true}).waitFor();
+  await click('Underground layer');
+  assert.equal(await page.locator('#map .underground-node').count(),0);
+  assert.equal(await page.locator('#map .sensor-pin').count(),3);
+  await click('Mission');await click('Begin sensor sweep');
   for(let i=0;i<3;i++)await page.getByRole('button',{name:'Activate sensor',exact:true}).first().click();
   await verifyFragmentNotice(fragmentWords[1]);
   await click('Simulate arrival');await click('Blue');assert.equal(await palette(),'#020403');
@@ -242,13 +255,15 @@ try{
   await dismissArrival('Lake Mystery');
   await click('Perform scan');await page.locator('#arrived-challenge audio').evaluate(audio=>audio.playbackRate=8);
   await page.locator('.briefing').filter({hasText:'named Phoenix'}).waitFor({timeout:35000});await click('Continue the mission →');await click('Continue the mission →');
+  await page.locator('#arrival-map-unlock').waitFor();
   await dismissArrival('Pool Data Center');await click('Begin sensor sweep');await page.getByRole('button',{name:'Activate sensor',exact:true}).first().click();
   await page.evaluate(()=>{const key='hidden-trails:v1:howell:field';const s=JSON.parse(localStorage.getItem(key));s.timer.deadline=Date.now()-1000;localStorage.setItem(key,JSON.stringify(s));});await page.reload();await expectText('The sensor sweep');await click('Enable location');await dismissArrival('Pool Data Center');await page.getByRole('button',{name:'Begin sensor sweep',exact:true}).waitFor();
   await click('Organizer access');await page.locator('#pin').fill('1980');await click('Open organizer tools');await click('Setup & readiness');await page.locator('#settings-json').waitFor();await close();
   await page.goto('http://localhost:4173/#/unlock/HS-FINAL-EZ-8P4R');await expectText('The sensor sweep');
   await page.screenshot({path:'test-results/mission-mobile.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await click('Map');await page.getByRole('heading',{name:'Your field map',exact:true}).waitFor();await page.locator('.location-list').waitFor();
+  await click('Map');await page.getByRole('heading',{name:'Your field map',exact:true}).waitFor();await expectText('Underground network');
+  await click('Underground layer');await page.locator('.location-list').waitFor();
   await click('← All adventures');await page.setViewportSize({width:1366,height:900});await page.screenshot({path:'test-results/home-desktop.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(errors,[]);console.log('Browser checks passed: both demos, guided cooling, scan replay, WAV decode, Unicode notes, photos, restore, field GPS gate, expired timer, organizer, deep links, map, and responsive layouts.');

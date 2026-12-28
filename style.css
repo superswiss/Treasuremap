@@ -74,6 +74,10 @@
   letter-spacing: .04em;
 }
 .heat-scanner-label > span { display: block; }
+.pool-sign-tracked .heat-scanner-label {
+  top: 10px;
+  bottom: auto;
+}
 .heat-scanner-prototype {
   margin-top: 3px;
   color: #ffb2ad;

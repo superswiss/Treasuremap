@@ -77,6 +77,10 @@ test('Ten-character codes round trip gameplay, check typos, and accept lowercase
   }
   const lake={...freshState('howell','demo'),completed:['activation','security'],scanComplete:'lake'};
   assert.equal(decodeProgress(encodeShortProgress(lake,hunts),hunts).scanComplete,'lake');
+  const pool={...freshState('howell','demo'),completed:['activation','security','lake','map'],poolMapUnlocked:true};
+  assert.equal(decodeProgress(encodeShortProgress(pool,hunts),hunts).poolMapUnlocked,true);
+  assert.deepEqual(decodeProgress(encodeProgress(pool),hunts),pool);
+  assert.throws(()=>encodeShortProgress({...pool,completed:[]},hunts),/underground map progress/);
 });
 test('unconfigured real routes stay blocked; fully configured routes pass',()=>{
   const incomplete=structuredClone(settings);for(const config of [incomplete.howell,incomplete.pirate])for(const key of Object.keys(config.locations))config.locations[key]=null;

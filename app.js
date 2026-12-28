@@ -14,6 +14,7 @@ let stopHeatScanner=null;
 let stopMissionNarration=null;
 let readMissionMessage=null;
 let checkpointProximity=null, gameAudio=null, lastSweepTick=null, failedSweep=null;
+let surfaceMapSave=null;
 const sweepSensors=[['alpha','Sensor Alpha'],['bravo','Sensor Bravo'],['charlie','Sensor Charlie']];
 const howellMissionBackgrounds=['#f3f7ee','#e1ece1','#cfe0d4','#bad0c3','#a5bfb1','#90aa9a'];
 const adventureMenuRoute='#/adventures';
@@ -41,6 +42,7 @@ function complete(){
   state.completed.push(s.id);
   delete state.cooling;
   delete state.scanComplete;
+  delete state.poolMapUnlocked;
   failedSweep=null;
   state.timer=null;
   demoArrived=false;
@@ -122,6 +124,7 @@ function handleRoute(){
 }
 function renderGame(){
   cleanup();if(!hunt)return;const s=stage();document.title=hunt.title+' · Hidden Trails';
+  if(s?.id==='sensors'&&state.timer)unlockPoolMap(s);
   document.documentElement.dataset.adventure=hunt.id;
   document.documentElement.dataset.signal=s?.interfaceMode||'agency';
   updateMissionPalette(s);
@@ -259,6 +262,22 @@ function renderMission(){
 }
 function isArrived(s){return state.mode==='demo'?demoArrived:withinRange(position,settings[hunt.id].locations[s.location],settings[hunt.id].arrivalRadiusMeters);}
 function checkpointPoint(stage){return settings[hunt.id].locations[stage.location??stage.mapLocation];}
+function undergroundMapUnlocked(){
+  return hunt?.id==='howell'&&(state.poolMapUnlocked||state.completed.includes('sensors'));
+}
+function unlockPoolMap(current){
+  if(hunt.id!=='howell'||current.id!=='sensors'||undergroundMapUnlocked())return false;
+  state.poolMapUnlocked=true;
+  save();
+  return true;
+}
+function revealPoolMap(current){
+  if(!unlockPoolMap(current))return false;
+  const access=$('#pool-map-access');
+  if(access)access.hidden=false;
+  if(tab==='map')renderMap();
+  return true;
+}
 function vicinityRadius(arrivalRadius){return Math.max(45,arrivalRadius*3);}
 function unlockGameAudio(){
   const AudioContext=window.AudioContext||window.webkitAudioContext;
@@ -308,10 +327,12 @@ function updateCheckpointProximity(){
   const radius=settings[hunt.id].arrivalRadiusMeters;
   const place=current.mapLabel?.split(' · ')[0]??current.title;
   if(withinRange(position,point,radius)){
+    const mapRevealed=revealPoolMap(current);
     if(checkpointProximity.arrived||modal.open||arrivalAlert.open)return;
     checkpointProximity.near=true;
     checkpointProximity.arrived=true;
     $('#arrival-title').textContent=`You have arrived at ${place}`;
+    $('#arrival-map-unlock').hidden=!mapRevealed;
     arrivalAlert.showModal();
     playCheckpointChime(true);
   }else if(!checkpointProximity.near&&withinRange(position,point,vicinityRadius(radius))){
@@ -416,13 +437,16 @@ function renderLocation(container,s){
     </ol>${state.mode==='demo'?'<p class="fine">In the demo, you can activate all three right here.</p>':''}
     ${failedSweep?.save===state?`<p id="sweep-retry" class="banner" role="status" tabindex="-1"><strong>Time’s up.</strong> ${failedSweep.activated} of ${sweepSensors.length} sensors activated. Regroup at the pool checkpoint, then tap Begin sensor sweep to try again.</p>`:''}
     <button id="toggle-sensor-map" class="mission-action" aria-expanded="false" aria-controls="sensor-map-panel">Open sensor map</button>
+    <div id="pool-map-access" class="banner underground-unlock" ${undergroundMapUnlocked()?'':'hidden'}><strong>Underground map unlocked.</strong> <button id="open-underground-map" class="mission-action">Open underground map</button></div>
     <div id="sensor-map-panel" hidden></div>`:'';
   container.innerHTML=`<h3>Reach the checkpoint</h3><p class="fine">${state.mode==='demo'?'Use the arrival simulator to explore this stage.':'GPS confirms arrival before the challenge opens. Stay on the approved route.'}</p><p id="gps-status" role="status"></p><div class="row"><button id="gps" class="mission-action">${state.mode==='demo'?'Simulate arrival':'Enable location'}</button><button id="stop-gps" class="text-button" ${state.mode==='demo'?'hidden':''}>Stop location</button></div>${sweepGuide}<div id="arrived-challenge"></div>`;
   on('#toggle-sensor-map','click',toggleSensorMap);
+  on('#open-underground-map','click',()=>{surfaceMapSave=null;openAdventureTool('map','#field-map-panel');});
   on('#gps','click',()=>{
     if(state.mode!=='demo'){requestLocation();return;}
     if(demoArrived)return;
     demoArrived=true;
+    if(revealPoolMap(s))notify('Underground map unlocked. Open the Map tab to see what’s beneath the pool.');
     const unlocked=unlockGameAudio();
     if(unlocked){
       const progress=state;
@@ -698,17 +722,18 @@ function createFieldMap(id){
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(fieldMap);
   return fieldMap;
 }
-function addNamedPins(fieldMap,places){
-  const pins=places.map(({label,number,point,classes},index)=>{
+function addNamedPins(fieldMap,places,layer=fieldMap){
+  const pins=places.map(({label,number,point,classes,size=24,markup},index)=>{
+    const half=size/2;
     const icon=offset=>L.divIcon({
       className:'',
-      html:`<div class="pin ${classes}">${number??''}</div>`,
-      iconSize:[24,24],
-      iconAnchor:[12-offset.x,12-offset.y],
-      popupAnchor:[offset.x,offset.y-12]
+      html:markup??`<div class="pin ${classes}">${number??''}</div>`,
+      iconSize:[size,size],
+      iconAnchor:[half-offset.x,half-offset.y],
+      popupAnchor:[offset.x,offset.y-half]
     });
-    const marker=L.marker(point,{title:label,icon:icon(L.point(0,0)),zIndexOffset:250}).addTo(fieldMap).bindPopup(esc(label));
-    const leader=L.polyline([],{color:'#59616b',weight:1,interactive:false}).addTo(fieldMap);
+    const marker=L.marker(point,{title:label,icon:icon(L.point(0,0)),zIndexOffset:250}).addTo(layer).bindPopup(esc(label));
+    const leader=L.polyline([],{color:'#59616b',weight:1,interactive:false}).addTo(layer);
     return {marker,icon,leader,point,index};
   });
   function layoutPins(){
@@ -745,6 +770,30 @@ function sweepMapPoints(){
 function addSensorRanges(fieldMap,sensors){
   for(const {point} of sensors)L.circle(point,{radius:settings.howell.captureRadiusMeters,color:'#747d88',weight:1}).addTo(fieldMap);
 }
+function undergroundSites(locations){
+  return [
+    {point:locations.pool,kind:'datacenter',symbol:'AI',label:'AI Datacenter · 30 ft below the pool'},
+    {point:locations.lake,kind:'lake',symbol:'L',label:'Lake Mystery · Main satellite control node'},
+    {point:locations.security,label:'Nosy T Security Center · Satellite control node'},
+    ...sweepSensors.map(([id,label])=>({point:locations[id],label:`${label} · Satellite control node`})),
+    {point:locations.processor,label:'Pool control cell · Satellite control node'}
+  ];
+}
+function addUndergroundNetwork(fieldMap,layer,sites){
+  const datacenter=sites.find(({kind})=>kind==='datacenter');
+  const pins=sites.filter(({point})=>coordinates(point)).map(({point,kind='satellite',symbol='•',label})=>{
+    const size=kind==='datacenter'?30:kind==='lake'?25:14;
+    if(kind!=='datacenter'&&coordinates(datacenter.point)){
+      L.polyline([datacenter.point,point],{
+        className:'underground-link',color:'#7cf8ee',weight:kind==='lake'?3:2,opacity:.9,
+        dashArray:kind==='lake'?null:'5 5',interactive:false
+      }).addTo(layer);
+    }
+    const markup=`<span class="underground-node underground-node-${kind}" aria-hidden="true">${symbol}</span>`;
+    return {point,label,size,markup};
+  });
+  addNamedPins(fieldMap,pins,layer);
+}
 function toggleSensorMap(event){
   const button=event.currentTarget;
   const panel=$('#sensor-map-panel');
@@ -767,22 +816,60 @@ function toggleSensorMap(event){
   updateMapPosition();
 }
 function renderMap(){
+  clearMap();
   const locations=settings[hunt.id].locations;
   const stops=hunt.stages.map((s,i)=>({s,i,label:s.mapLabel??s.title,point:locations[s.mapLocation??s.location]}));
   const entries=stops.filter(({point})=>coordinates(point));
   const sensors=hunt.id==='howell'?sweepMapPoints():[];
   const mapPoints=[...entries,...sensors].map(({point})=>point);
-  $('#view').innerHTML=`<section class="panel"><h2>Your field map</h2><p class="fine">Red pins mark upcoming checkpoints. A pin turns blue when its checkpoint is complete. ${sensors.length?'Gray pins 1–3 are the sweep sensors. ':''}${coordinates(locations.snave)?'The house marks the SNAVE Estates briefing. ':''}${state.mode==='demo'?'This demo does not simulate real coordinates.':''}</p>${mapPoints.length?'<div id="map" class="map" aria-label="Adventure location map"></div>':'<div class="banner">No real route has been configured. Add coordinates in Organizer access → Setup. Demo challenges work without a map.</div>'}<div class="row" style="margin-top:16px"><button id="map-gps" class="quiet">Enable location</button><button id="map-stop" class="text-button">Stop location</button></div><p id="map-status" class="fine"></p><ul class="location-list">${stops.map(({i,label,point})=>`<li><span class="badge">${i<state.completed.length?'✓ COMPLETE':i===state.completed.length?'→ CURRENT':'LOCKED'}</span> ${esc(label)} ${coordinates(point)?`<small>· ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small>`:''}</li>`).join('')}</ul></section>`;
+  const sites=undergroundMapUnlocked()?undergroundSites(locations):[];
+  const networkControls=sites.length?`<div class="row underground-map-control">
+    <button id="toggle-underground-map" class="quiet" aria-pressed="false">Underground layer</button>
+    <span id="map-layer-status" class="fine" role="status"></span>
+  </div>`:'';
+  const networkLegend=sites.length?`<div id="underground-map-legend" hidden>
+    <h3>Underground network</h3><p>The AI Datacenter is 30 ft below the pool. The lines show its links to satellite control nodes.</p>
+    <ul>${sites.filter(({point})=>coordinates(point)).map(({label})=>`<li>${esc(label)}</li>`).join('')}</ul>
+  </div>`:'';
+  $('#view').innerHTML=`<section class="panel" id="field-map-panel"><h2>Your field map</h2>${networkControls}<p id="surface-map-guide" class="fine">Red pins mark upcoming checkpoints. A pin turns blue when its checkpoint is complete. ${sensors.length?'Gray pins 1–3 are the sweep sensors. ':''}${coordinates(locations.snave)?'The house marks the SNAVE Estates briefing. ':''}${state.mode==='demo'?'This demo does not simulate real coordinates.':''}</p>${mapPoints.length?'<div id="map" class="map" aria-label="Adventure location map"></div>':'<div class="banner">No real route has been configured. Add coordinates in Organizer access → Setup. Demo challenges work without a map.</div>'}<div class="row" style="margin-top:16px"><button id="map-gps" class="quiet">Enable location</button><button id="map-stop" class="text-button">Stop location</button></div><p id="map-status" class="fine"></p>${networkLegend}<ul class="location-list" id="surface-map-locations">${stops.map(({i,label,point})=>`<li><span class="badge">${i<state.completed.length?'✓ COMPLETE':i===state.completed.length?'→ CURRENT':'LOCKED'}</span> ${esc(label)} ${coordinates(point)?`<small>· ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</small>`:''}</li>`).join('')}</ul></section>`;
   on('#map-gps','click',()=>{if(state.mode==='demo'){notify('GPS is disabled in demo mode. Use field mode after configuring the route.');return;}requestLocation();});on('#map-stop','click',()=>{stopLocation();updateMapPosition();});
-  if(!mapPoints.length)return;
-  if(!window.L){$('#map').innerHTML='<p style="padding:25px">The map library could not load. Check your connection. The checkpoint list below remains available.</p>';return;}
+  let surfaceLayer,networkLayer;
+  function showMapLayer(underground){
+    if(!sites.length)return;
+    $('#toggle-underground-map').setAttribute('aria-pressed',String(underground));
+    $('#map-layer-status').textContent=underground?'AI Datacenter · 30 ft below the pool':'Surface view';
+    $('#underground-map-legend').hidden=!underground;
+    $('#surface-map-guide').hidden=underground;
+    $('#surface-map-locations').hidden=underground;
+    $('#map')?.classList.toggle('underground-map',underground);
+    if(map){
+      map.removeLayer(underground?surfaceLayer:networkLayer);
+      (underground?networkLayer:surfaceLayer).addTo(map);
+    }
+  }
+  on('#toggle-underground-map','click',()=>{
+    const underground=surfaceMapSave===state;
+    surfaceMapSave=underground?null:state;
+    showMapLayer(underground);
+  });
+  if(!mapPoints.length||!window.L){
+    if(mapPoints.length)$('#map').innerHTML='<p style="padding:25px">The map library could not load. The locations below remain available.</p>';
+    showMapLayer(surfaceMapSave!==state);
+    return;
+  }
   map=createFieldMap('map');
+  surfaceLayer=L.layerGroup().addTo(map);
   addNamedPins(map,[...entries.map(({s,i,label,point})=>({
     label,point,classes:`checkpoint-pin ${i<state.completed.length?'complete':'pending'} ${s.mapLocation==='snave'?'house-marker':''}`
-  })),...sensors]);
+  })),...sensors],surfaceLayer);
   const current=entries.find(({s,i})=>s.location&&i===state.completed.length);
-  if(current)L.circle(current.point,{radius:settings[hunt.id].arrivalRadiusMeters,color:'#b4283e',weight:1}).addTo(map);
-  addSensorRanges(map,sensors);
+  if(current)L.circle(current.point,{radius:settings[hunt.id].arrivalRadiusMeters,color:'#b4283e',weight:1}).addTo(surfaceLayer);
+  addSensorRanges(surfaceLayer,sensors);
+  if(sites.length){
+    networkLayer=L.layerGroup();
+    addUndergroundNetwork(map,networkLayer,sites);
+    showMapLayer(surfaceMapSave!==state);
+  }
   map.fitBounds(mapPoints,{padding:[40,48],maxZoom:17});updateMapPosition();
 }
 function updateMapPosition(){
