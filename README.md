@@ -16,12 +16,10 @@ The server rebuilds `dist/` at startup. After changing source files, stop and re
 
 ## Try the game
 
-1. Choose **Try the demo**. Demo saves are separate from field saves and do not use GPS.
-2. Use **Simulate arrival** and **Simulate marker scan** when prompted. Demo observation answers appear on screen.
-3. Capture all three sensors before the timer expires. Failed attempts can be retried.
-4. After STEVE’s reveal, use **Field kit → Download Agency signal**, then upload the WAV to CipherWave. Enter its decoded phrase on the Mission tab.
-5. Use **Journal** for recovered clues, text notes, and optional local photos.
-6. Use **Field kit → Export / restore progress** to transfer progress and text notes between devices. Photos stay on their originating device and have individual download/delete controls.
+1. Start the **Operation STEVE** demo. Reply to STEVE’s location riddle using the demo answer in the chat.
+2. Choose **Simulate arrival**, then tap the check-in button when it appears. Open the Heat Scanner, simulate the marker scan, and tap **Cool chip**.
+3. Follow the route from the SNAVE briefing to Nosy T, Lake Mystery, and GATOR. The Journal receives shutdown passphrase fragments from Nosy T, the timed pool sensor sweep, and the Pool Control Cell. Follow the Journal alerts to read them in order, or use CipherWave during the override. Shut STEVE down before heading to The Enzone for the prize.
+4. Use **Journal** for discoveries, notes, and local photos. Use **Field kit → Export / restore progress** to move your save to another device. Download photos separately.
 
 ## Configure a real hunt
 
@@ -36,7 +34,7 @@ To configure all players:
 3. Rebuild and deploy. Browser-only settings do not change hosted files.
 4. On a device with an old local override, choose **Use deployed settings** in Setup.
 
-Each location is either `null` (not configured) or an object such as `{ "lat": 28.12345, "lng": -81.12345 }`. Replace example coordinates with your actual approved point. Set fenceAnswer and fizzAnswer to one of their displayed choices. Supply five pirate questions, 2–6 choices each, and matching answers. The readiness check validates required fields; walk the route to verify it.
+Set each location to its approved coordinates, for example { "lat": 28.12345, "lng": -81.12345 }, or leave it null while drafting. Howell needs a riddle and accepted answer for each mission, the missing tool names, and the final prize instructions. The pirate hunt needs five questions, 2–6 choices per question, and matching answers.
 
 ## Deploy to GitHub Pages
 
@@ -63,23 +61,22 @@ Official instructions: [Pages publishing sources](https://docs.github.com/en/pag
 
 ## Before inviting players
 
-- Ensure Setup has no missing fields for the adventure you plan to run. You can publish demos while field setup is incomplete.
-- Walk the route using the actual phone. Tune arrival/capture radii and the timer. Keep nodes reachable by walking on approved paths, away from water and real equipment.
-- On the deployed HTTPS site, open **Organizer access → Printable marker links**. Encode those exact URLs into QR labels or NFC tags, and print the plain access codes as a fallback. This screen supplies URLs; it does not generate QR graphics.
-- Place the activation and final markers. Sensor captures use GPS, so they do not need QR labels in this version.
-- Download the shutdown signal from the organizer Audio encoder. Use a separate playback device for microphone reception and keep the WAV upload fallback available.
-- Test failed sensor attempts, hints, progress transfer, and organizer overrides.
+- Complete the readiness list in guided setup. The [running checklist](SETUP-CHECKLIST.md) also tracks physical props and placement.
+- Test check-in, the two chimes, and the pool sweep outdoors on the actual phone. The default Howell check-in radius is about 10 yards.
+- Print the [ready-to-use QR labels for Nosy T, Lake Mystery, and GATOR](assets/quantum-chip-qr-sheet.svg). For the other stops, open **Organizer access → Printable marker links** on the deployed site. Mount the labels on their matching chips and include the plain marker codes.
+- Scan the chips with the in-app Heat Scanner. Position the pool props and sensors along approved paths away from water and equipment.
 
 ## Features and limits
 
 - Two themed adventures, local saves, map, hints, spoken narration, GPS arrival questions, QR/NFC links, timed three-node capture, audio cipher, and a journal.
-- Read aloud plays recorded briefings, including the updated processor instructions and Lake Mystery scan result. The shutdown puzzle follows STEVE’s reveal.
-- Leaflet/OpenStreetMap shows red checkpoint pins that turn blue on completion, gray numbered sensor pins, player location, accuracy circles, and live yard distances. Field play includes nearby and arrival chimes.
+- STEVE reads configured clues using the device voice. Original Howell recordings play from their matching transmissions in chat. The pirate adventure uses its recorded narration.
+- Leaflet/OpenStreetMap shows red checkpoint pins that turn blue on completion, gray numbered sensor pins, player location, accuracy circles, and live yard distances. Howell plays one chime when check-in opens and another when the player confirms arrival.
 - GPS checks require a fix less than 20 seconds old, reported accuracy within the configured radius, and a position within that radius. Inaccurate GPS may require an organizer override.
 - CipherWave uses audible dual tones, an opening synchronization tone, repeated characters, and a checksum. This is a game cipher, not encryption or hidden-in-music steganography. Its new v1 framing is not compatible with the older unframed proof of concept.
 - Microphone recording is capped at 60 seconds. Speaker-to-phone performance requires physical testing. Upload a WAV when reception fails. Very long encoded messages can exceed the recording cap.
-- In-browser QR scanning depends on BarcodeDetector support. The phone’s camera app, NFC links, and typed codes are fallbacks.
-- Progress and notes use localStorage. Photos use IndexedDB. A 10-character code transfers gameplay progress, and a full backup also carries text notes. Save photos separately.
+- The Heat Scanner reads QR codes locally using the bundled jsQR decoder. Players can also use the printed code or open the QR link in the phone’s camera app after confirming arrival.
+- Old Howell saves carry over completed stops through Lake Mystery and journal notes. Saves beyond Lake Mystery resume at GATOR so the revised pool challenge can be played in order.
+- Progress, notes, and Journal read status use localStorage. Photos use IndexedDB. A 10-character code transfers gameplay progress, and a full backup also carries text notes and Journal read status. Save photos separately.
 - The organizer PIN and puzzle answers are visible in client files. The PIN is a convenience control, not a security boundary. Static route coordinates are public to anyone who downloads the app.
 - This is online-first: no service worker or guaranteed offline play. Fonts load from Google Fonts, Leaflet from unpkg, and map tiles from OpenStreetMap. These services and the host receive normal network requests; tile requests reveal the viewed map area. The app does not upload GPS fixes, recordings, photos, notes, or progress and has no analytics backend.
 - Photos are journal memories, not stage triggers. Separate phones play independently; there is no synchronized multiplayer backend.
@@ -89,8 +86,8 @@ Official instructions: [Pages publishing sources](https://docs.github.com/en/pag
 The [supporting assets](supporting-assets/README.md) include the 3D-print files and setup instructions for the agent badges and pool control box.
 
 - `adventures/hunts.js`: live stage sequence and story integration.
-- `content/hunt-settings.json`: real locations, answers, timer, radii, PIN.
-- `content/steve-transmissions.json`: existing narrative/audio source. Its older stages section remains reference material; it does not control the live game.
+- `content/hunt-settings.json`: real locations, riddles, answers, rewards, timer, radii, PIN.
+- `content/steve-transmissions.json`: original Howell story and recording references, used by the current chat and Journal.
 - `audio/steve/` and `audio/pirate/` contain the recorded briefings included in deployment.
 - `content/steve-transmission-scripts.md`, `content/help-and-safety.md`, and `prototype/steveSpeech.ts` are supporting drafts. Read aloud falls back to the device voice if a recording cannot play.
 - `lib/`: progress/GPS validation, audio codec, photo storage.

@@ -2,9 +2,11 @@ import {createHunts} from './adventures/hunts.js';
 import {normalize,coordinates,distance,freshState,validateState,encodeShortProgress,decodeProgress,withinRange,settingsProblems} from './lib/core.js';
 import {encodeSignal,encodeRepeatedSignal,decodeSignal,wavBytes} from './lib/cipher.js';
 import {photosFor,addPhoto,deletePhoto} from './lib/photos.js';
+import {parseSetupConfig} from './lib/setup-config.js';
+import {earnedJournalEntries,howellShutdownPhrase} from './lib/howell-route.js';
 
 const app=document.querySelector('#app'), modal=document.querySelector('#modal'), modalBody=document.querySelector('#modal-body');
-const arrivalAlert=document.querySelector('#arrival-alert');
+const checkIn=document.querySelector('#arrival-check-in');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=selector=>document.querySelector(selector);
 const on=(selector,event,callback)=>{const element=$(selector);if(element)element.addEventListener(event,callback);};
@@ -12,8 +14,11 @@ let settings,source,hunts,hunt,state,tab='mission',position=null,watch=null,map=
 let demoArrived=false,scannerStream=null,recordingSession=null,signalAudio=null,signalUrl=null,uiGeneration=0;
 let stopHeatScanner=null;
 let stopMissionNarration=null;
-let readMissionMessage=null;
-let checkpointProximity=null, gameAudio=null, lastSweepTick=null, failedSweep=null;
+let riddleReplies=null, locationExpiry=null;
+let steveMessage=null, steveBannerTimeout=null;
+let journalAlert=null, journalBannerTimeout=null;
+let rejectedPassphrase=null;
+let gameAudio=null, gameAudioReady=null, lastSweepTick=null, failedSweep=null;
 let surfaceMapSave=null;
 const sweepSensors=[['alpha','Sensor Alpha'],['bravo','Sensor Bravo'],['charlie','Sensor Charlie']];
 const howellMissionBackgrounds=['#f3f7ee','#e1ece1','#cfe0d4','#bad0c3','#a5bfb1','#90aa9a'];
@@ -25,33 +30,32 @@ function notify(message){$('#notice').textContent=message;$('#notice').classList
 function showModal(html){stopMedia();modalBody.innerHTML=html;if(!modal.open)modal.showModal();}
 function stopMedia(){stopHeatScanner?.();recordingSession?.cancel();scannerStream?.getTracks().forEach(t=>t.stop());scannerStream=null;signalAudio?.pause();signalAudio=null;if(signalUrl){URL.revokeObjectURL(signalUrl);signalUrl=null;}}
 modal.addEventListener('close',stopMedia);
-modal.addEventListener('close',updateCheckpointProximity);
-arrivalAlert.addEventListener('click',()=>arrivalAlert.close());
-arrivalAlert.addEventListener('close',updateCheckpointProximity);
+modal.addEventListener('close',updateCheckIn);
+modal.addEventListener('cancel',()=>queueMicrotask(updateCheckIn));
 function save(){try{localStorage.setItem(stateKey(),JSON.stringify(state));return true;}catch{notify('Progress could not be saved. Export a progress code before leaving this page.');return false;}}
 function load(h,mode){try{const saved=localStorage.getItem(storageKey(h.id,mode));return saved?validateState(JSON.parse(saved),hunts):freshState(h.id,mode);}catch{notify('The previous save could not be read. You can restore an exported progress code.');return freshState(h.id,mode);}}
 function clearMap(){map?.remove();map=null;mapMarkers=[];}
 function cleanup(){uiGeneration++;stopSweepUpdates();clearMap();resources.forEach(URL.revokeObjectURL);resources=[];stopMedia();stopMissionNarration?.();stopMissionNarration=null;document.querySelectorAll('audio').forEach(a=>a.pause());}
-function stopLocation(){if(watch!==null)navigator.geolocation?.clearWatch(watch);watch=null;position=null;if(arrivalAlert.open)arrivalAlert.close();}
+function stopLocation(){if(watch!==null)navigator.geolocation?.clearWatch(watch);watch=null;position=null;clearTimeout(locationExpiry);updateCheckIn();}
 function stage(){return hunt?.stages[state.completed.length];}
 function answerFor(s){return state.mode==='demo'?(s.demoAnswer||s.answer):s.answer;}
-function fragmentNotice(fragment){return `Transmission fragment recovered — “${fragment}”. Open the Journal tab to see what you’ve collected so far.`;}
 function complete(){
   const s=stage();
   if(!s)return;
+  const fragmentJustEarned=s.passphraseFragment&&!journalEntries().includes(s);
   state.completed.push(s.id);
   delete state.cooling;
-  delete state.scanComplete;
-  delete state.poolMapUnlocked;
+  riddleReplies=null;
   failedSweep=null;
+  rejectedPassphrase=null;
   state.timer=null;
   demoArrived=false;
   save();
   $('#notice').classList.remove('visible');
-  if(s.passphraseFragment)notify(fragmentNotice(s.passphraseFragment));
-  else if(tab!=='mission')notify([`Checkpoint complete · ${s.title}`,s.completionMessage,s.artifact&&`Recovered: ${s.artifact}`].filter(Boolean).join(' '));
+  if(hunt.id==='howell')announceSteve();
+  if(fragmentJustEarned)announceJournal(s);
   renderGame();
-  $('#mission-confirmation')?.focus({preventScroll:true});
+  $('#mission-message-title')?.focus({preventScroll:true});
   $('.tabs')?.scrollIntoView({block:'start',behavior:'instant'});
 }
 function backHome(){
@@ -70,7 +74,7 @@ async function boot(){
   try{
     const responses=await Promise.all(['content/steve-transmissions.json','content/hunt-settings.json'].map(url=>fetch(url).then(r=>{if(!r.ok)throw Error(`Could not load ${url} (${r.status}).`);return r.json();})));
     [source,settings]=responses;
-    try{const local=localStorage.getItem('hidden-trails:settings');if(local)settings=JSON.parse(local);}catch{notify('Local settings could not be loaded. Using the supplied settings.');}
+    try{const local=localStorage.getItem('hidden-trails:settings');if(local)settings=parseSetupConfig(local);}catch{notify('Local settings could not be loaded. Using the supplied settings.');}
     hunts=createHunts(source,settings);
     window.addEventListener('hashchange',handleRoute);
     document.addEventListener('visibilitychange',()=>{if(document.hidden){stopMedia();stopMissionNarration?.();document.querySelectorAll('audio').forEach(a=>a.pause());}});
@@ -78,7 +82,7 @@ async function boot(){
   }catch(error){app.innerHTML=`<section class="panel"><h1>Let’s get connected.</h1><p>${esc(error.message)}</p><p>Open this app through its local server or GitHub Pages, rather than opening index.html directly.</p><pre>npm start</pre><p>Then visit <a href="http://localhost:4173">http://localhost:4173</a> on this computer.</p></section>`;}
 }
 function renderHome(){
-  cleanup();delete document.documentElement.dataset.adventure;delete document.documentElement.dataset.signal;updateMissionPalette();document.title='Hidden Trails · Field adventures';
+  cleanup();updateCheckIn();updateCurrentLocation();updateSteveAlert();updateJournalAlert();delete document.documentElement.dataset.adventure;delete document.documentElement.dataset.signal;updateMissionPalette();document.title='Hidden Trails · Field adventures';
   app.innerHTML=`${location.protocol==='file:'?'<div class="banner">Serve this folder over HTTP locally or HTTPS on GitHub Pages to play.</div>':''}
   <section class="hero"><div><span class="eyebrow">YOUR NEXT ADVENTURE IS OUT THERE</span><h1>Ordinary places.<br>Extraordinary<br>secrets.</h1><p>Follow the clues. Decode the unexpected. Turn a walk into a story worth telling.</p><span class="badge">REAL PLACES. REAL DISCOVERIES.</span></div><div class="hero-art" aria-hidden="true"><div class="compass">✧</div><span class="art-tag">TAKE THE PATH LESS ORDINARY ↗</span></div></section>
   <section><div class="section-head"><h2>Choose your adventure</h2><small>Two stories. A world to explore.</small></div><div class="grid">${hunts.map(h=>{
@@ -95,6 +99,7 @@ function startHunt(id,mode,fromMenu=false){
   if(mode==='field'&&problems.length){showModal(`<h2>This trail needs its final bearings.</h2><p>The demo is playable now. Before field play, supply these details in Organizer access → Setup.</p><ul class="checklist">${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`);return false;}
   if(fromMenu)history.pushState(null,'',playRoute(id,mode));
   cleanup();stopLocation();untimed=false;organizerOpen=false;hunt=h;state=load(h,mode);tab='mission';demoArrived=false;save();renderGame();
+  if(hunt.id==='howell'&&stage()&&!state.cooling)announceSteve();
   window.scrollTo({top:0,behavior:'instant'});
   return true;
 }
@@ -124,22 +129,22 @@ function handleRoute(){
 }
 function renderGame(){
   cleanup();if(!hunt)return;const s=stage();document.title=hunt.title+' · Hidden Trails';
-  if(s?.id==='sensors'&&state.timer)unlockPoolMap(s);
+  const interfaceMode=state.cooling?.phase==='override'?'override':s?.interfaceMode||'agency';
   document.documentElement.dataset.adventure=hunt.id;
-  document.documentElement.dataset.signal=s?.interfaceMode||'agency';
-  updateMissionPalette(s);
+  document.documentElement.dataset.signal=interfaceMode;
+  updateMissionPalette(s,interfaceMode);
   let missionMark='';
   if(hunt.id==='howell'){
-    missionMark=s?.interfaceMode==='override'
+    missionMark=interfaceMode==='override'
       ? '<div class="steve-sigil" aria-hidden="true"><svg viewBox="0 0 160 130" fill="none"><path d="M20 38V16h24M116 16h24v22M140 92v22h-24M44 114H20V92"/><path d="M16 65 48 37h64l32 28-32 28H48Z"/><circle cx="80" cy="65" r="23"/><circle cx="80" cy="65" r="9" class="sigil-core"/><path d="M80 6v23M80 101v23M2 65h34M124 65h34"/></svg><span>S T E V E / AI–01</span></div>'
       : '<img class="agency-logo" src="assets/agents-of-howell-sneak.png" alt="Agents of Howell Sneak" width="1536" height="1024">';
   }
   const backButton='<button id="back" class="text-button">← All adventures</button>';
   const demoBanner=state.mode==='demo'?'<div class="banner"><strong>DEMO EXERCISE</strong> · Locations and checkpoint scans are simulated. Nothing here confirms your physical location. Demo progress is separate from field progress.</div>':'';
   const overview=`
-    <section class="mission-head ${hunt.theme==='pirate'?'pirate':s?.interfaceMode||''}"><div class="row spread"><span class="eyebrow">${esc(hunt.subtitle)}</span><span class="badge dark">${state.mode==='demo'?'DEMO':'FIELD HUNT'}</span></div><div class="mission-title-grid"><div>${hunt.id==='howell'?'<p class="terminal-kicker">AGENCY OF HOWELL SNEAK / FIELD OPERATIONS</p>':''}<h1>${esc(hunt.title)}</h1>${hunt.id==='howell'?`<p class="terminal-subtitle">${s?.interfaceMode==='override'?'CONTROL TRANSFERRED // STEVE OVERRIDE':s?.interfaceMode==='unstable'?'SIGNAL ANOMALY // PROCEED WITH CAUTION':'YOUR EYES. MY INTELLIGENCE. OUR MISSION.'}</p>`:''}</div>${missionMark}</div><div class="row spread"><span>${s?`Checkpoint ${state.completed.length+1} of ${hunt.stages.length}`:'Adventure complete'}</span><span>${Math.round(state.completed.length/hunt.stages.length*100)}% discovered</span></div><div class="progress"><span style="width:${state.completed.length/hunt.stages.length*100}%"></span></div></section>`;
+    <section class="mission-head ${hunt.theme==='pirate'?'pirate':interfaceMode}"><div class="row spread"><span class="eyebrow">${esc(hunt.subtitle)}</span><span class="badge dark">${state.mode==='demo'?'DEMO':'FIELD HUNT'}</span></div><div class="mission-title-grid"><div>${hunt.id==='howell'?'<p class="terminal-kicker">AGENCY OF HOWELL SNEAK / FIELD OPERATIONS</p>':''}<h1>${esc(hunt.title)}</h1>${hunt.id==='howell'?`<p class="terminal-subtitle">${interfaceMode==='override'?'CONTROL TRANSFERRED // STEVE OVERRIDE':interfaceMode==='unstable'?'SIGNAL ANOMALY // PROCEED WITH CAUTION':'YOUR EYES. MY INTELLIGENCE. OUR MISSION.'}</p>`:''}</div>${missionMark}</div><div class="row spread"><span>${s?`Checkpoint ${state.completed.length+1} of ${hunt.stages.length}`:'Adventure complete'}</span><span>${Math.round(state.completed.length/hunt.stages.length*100)}% discovered</span></div><div class="progress"><span style="width:${state.completed.length/hunt.stages.length*100}%"></span></div></section>`;
   const navigation=`
-    <nav class="tabs" aria-label="Adventure tools">${[['mission','Mission'],['map','Map'],['kit','Field kit'],['journal','Journal']].map(([id,label])=>`<button data-tab="${id}" class="${tab===id?'active':''}" aria-current="${tab===id?'page':'false'}">${label}</button>`).join('')}</nav><div id="view"></div>`;
+    <nav class="tabs" aria-label="Adventure tools">${[['mission','Mission'],['map','Map'],['kit','Field kit'],['journal','Journal']].map(([id,label])=>`<button data-tab="${id}" aria-label="${label}" class="${tab===id?'active':''}" aria-current="${tab===id?'page':'false'}">${label}${id==='mission'&&hunt.id==='howell'?steveDot():''}${id==='journal'&&hunt.id==='howell'?`<span id="journal-tab-dot" class="journal-unread-dot" hidden></span>`:''}</button>`).join('')}</nav><div id="view"></div>`;
   app.innerHTML=hunt.id==='howell'
     ? `<div class="howell-game-bar">${backButton}
         <span class="howell-game-mode">${state.mode==='demo'?'Demo':'Field hunt'}</span>
@@ -147,18 +152,24 @@ function renderGame(){
       </div>${navigation}`
     : `${backButton}${demoBanner}${overview}${navigation}`;
   on('#open-mission-overview','click',()=>showModal(overview+demoBanner));
-  on('#back','click',openAdventureMenu);document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;renderGame();});
+  on('#back','click',openAdventureMenu);document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+    if(b.dataset.tab==='mission'&&steveUnread()){openSteveMessage();return;}
+    tab=b.dataset.tab;renderGame();
+  });
   if(tab==='mission')renderMission();if(tab==='map')renderMap();if(tab==='kit')renderKit();if(tab==='journal')renderJournal();
   if(s?.type==='nodes'&&state.timer)startSweepUpdates();
-  updateCheckpointProximity();
+  updateCurrentLocation();
+  updateCheckIn();
+  updateSteveAlert();
+  updateJournalAlert();
 }
-function updateMissionPalette(stage){
+function updateMissionPalette(stage,interfaceMode){
   const root=document.documentElement;
   let color='#102b29';
   delete root.dataset.palette;
   root.style.removeProperty('--agency-background');
   if(hunt?.id==='howell'){
-    if(stage?.interfaceMode==='override'){
+    if(interfaceMode==='override'){
       root.dataset.palette='override';
       color='#020403';
     }else{
@@ -175,58 +186,141 @@ function openAdventureTool(tool,section){
   renderGame();
   $(section)?.scrollIntoView({block:'start',behavior:'instant'});
 }
-function missionMessageKey(s){
-  return state.scanComplete===s.id?s.id+'-result':s.id;
+function steveUnread(){
+  return hunt?.id==='howell'&&steveMessage?.save===state&&steveMessage.unread;
 }
-function updateMissionMessageNotice(s){
-  const notice=$('#mission-message-notification');
-  if(!notice)return;
-  notice.hidden=readMissionMessage?.save===state&&readMissionMessage.key===missionMessageKey(s);
+function steveDot(){
+  return `<span class="steve-unread-dot" ${steveUnread()?'':'hidden'} role="img" aria-label="New message from STEVE"></span>`;
 }
-function openMissionMessage(s,scroll=false){
-  if(hunt.id!=='howell')return;
-  readMissionMessage={save:state,key:missionMessageKey(s)};
-  updateMissionMessageNotice(s);
-  if(scroll){
-    $('#mission-message-title').focus({preventScroll:true});
-    $('#mission-message').scrollIntoView({block:'start',behavior:'instant'});
+function updateSteveAlert(){
+  const unread=steveUnread();
+  for(const dot of document.querySelectorAll('.steve-unread-dot'))dot.hidden=!unread;
+  $('#steve-banner').hidden=!unread||!steveMessage.banner;
+  const scannerAlert=$('#scanner-steve-banner');
+  if(scannerAlert)scannerAlert.hidden=!unread||!steveMessage.banner;
+}
+function announceSteve(delay=0){
+  if(hunt?.id!=='howell')return;
+  clearTimeout(steveBannerTimeout);
+  const message=steveMessage={save:state,unread:true,banner:true};
+  updateSteveAlert();
+  steveBannerTimeout=setTimeout(()=>{message.banner=false;updateSteveAlert();},6000);
+  const play=()=>{
+    if(message.save!==state)return;
+    playGameTone(410,{offset:delay,length:.095,type:'triangle',level:.095});
+    playGameTone(780,{offset:delay+.09,length:.12,type:'square',level:.035});
+    playGameTone(525,{offset:delay+.21,length:.13,type:'triangle',level:.09});
+  };
+  const playWhenReady=()=>{
+    const ready=unlockGameAudio();
+    if(ready)ready.then(play);else play();
+  };
+  if(navigator.userActivation?.hasBeenActive||gameAudio?.state==='running')playWhenReady();
+  else document.addEventListener('click',()=>{if(message===steveMessage&&message.save===state)playWhenReady();},{capture:true,once:true});
+}
+function openSteveMessage(){
+  if(hunt?.id!=='howell')return;
+  markSteveRead();
+  const wasModalOpen=modal.open;
+  if(wasModalOpen)modal.close();
+  if(tab!=='mission'||wasModalOpen||!$('#mission-message')){
+    tab='mission';
+    renderGame();
   }
+  updateSteveAlert();
+  const latest=[...document.querySelectorAll('.steve-message:not(.player)')].at(-1);
+  latest?.scrollIntoView({block:'nearest'});
+  latest?.focus({preventScroll:true});
 }
-function renderMission(){
-  clearMap();
-  const s=stage();const view=$('#view');
-  const previous=hunt.stages[state.completed.length-1];
-  const recovery=previous?.passphraseFragment
-    ? ` <span>${esc(fragmentNotice(previous.passphraseFragment))}</span> <button id="open-earned-fragment" class="quiet">View fragments</button>`
-    : previous?.artifact?` <span>Recovered: ${esc(previous.artifact)}</span>`:'';
-  const confirmation=previous?`<div class="mission-confirmation" id="mission-confirmation" role="status" tabindex="-1"><strong>Checkpoint complete · ${esc(previous.title)}</strong>${previous.completionMessage?` <span>${esc(previous.completionMessage)}</span>`:''}${recovery}</div>`:'';
-  if(!s){view.innerHTML=`${confirmation}<section class="panel narrow"><span class="eyebrow">THE STORY IS YOURS NOW</span><h2 style="margin-top:15px">${hunt.id==='howell'?'Agency restored. Treasure recovered.':'A treasure worthy of a captain.'}</h2><p>You followed every clue and completed ${hunt.stages.length} checkpoints. Your discoveries are saved in the journal.</p><button id="victory-journal">Open your journal →</button></section>`;on('#victory-journal','click',()=>{tab='journal';renderGame();});return;}
-  const hintCount=state.hints[s.id]||0;
-  const isHowell=hunt.id==='howell';
-  const sender=s.narrator??hunt.narrator;
-  const heading=isHowell?'h1':'h2';
-  const briefing=`<${heading} id="mission-message-title" tabindex="-1">${esc(s.title)}</${heading}><p class="briefing">${esc(s.text)}</p>
-    <audio id="briefing-audio" preload="none" aria-label="${esc(s.title)} narration" ${isHowell||!s.audio?'hidden':'controls'} ${s.audio?`src="${esc(s.audio)}"`:''}></audio>
-    <button id="speak" class="quiet">Read aloud</button>`;
-  const actions=`<div id="challenge" class="objective"></div><details><summary>Need a nudge? (${hintCount}/${s.hints.length} hints revealed)</summary><div>${s.hints.slice(0,hintCount).map(h=>`<p class="hint">${esc(h)}</p>`).join('')}</div>${hintCount<s.hints.length?'<button id="hint" class="quiet">Reveal next hint</button>':''}</details>`;
-  view.innerHTML=isHowell
-    ? `<section id="mission-message" class="mission-message narrow" aria-labelledby="mission-message-title">
-        <div class="mission-message-sender">
-          <span aria-hidden="true">${esc(sender[0])}</span><strong>${esc(sender)}</strong>
-          <div id="mission-message-notification" class="mission-message-notification" hidden>
-            <button id="open-mission-message" class="quiet" aria-controls="mission-message">New message from ${esc(sender)} <span aria-hidden="true">↗</span></button>
-          </div>
-        </div>
-        <article class="mission-message-bubble">${briefing}</article>
-      </section>${confirmation}
-      <section class="panel narrow mission-actions">${actions}</section>`
-    : `${confirmation}<section class="panel narrow"><span class="eyebrow">${esc(sender)} / FIELD TRANSMISSION</span>${briefing}${actions}</section>`;
-  updateMissionMessageNotice(s);
-  on('#open-mission-message','click',()=>openMissionMessage(s,true));
-  bindMissionNarration(s);
-  on('#open-earned-fragment','click',()=>openAdventureTool('journal','#passphrase-fragments'));
+on('#steve-banner','click',openSteveMessage);
+function markSteveRead(){
+  if(!steveUnread())return;
+  steveMessage.unread=false;
+  steveMessage.banner=false;
+  updateSteveAlert();
+}
+function setSteveProfileOpen(open){
+  const profile=$('#steve-profile');
+  if(!profile)return;
+  profile.querySelector('#steve-full-name').hidden=!open;
+  profile.querySelector('#steve-chat-title').setAttribute('aria-expanded',String(open));
+  if(!open)delete profile.dataset.pinned;
+}
+document.addEventListener('click',event=>{
+  if(!event.target.closest?.('#steve-profile'))setSteveProfileOpen(false);
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape')setSteveProfileOpen(false);
+});
+function bindSteveProfile(){
+  const profile=$('#steve-profile');
+  const title=$('#steve-chat-title');
+  title.addEventListener('pointerenter',event=>{
+    if(event.pointerType!=='touch')setSteveProfileOpen(true);
+  });
+  profile.addEventListener('pointerleave',()=>{
+    if(!profile.dataset.pinned)setSteveProfileOpen(false);
+  });
+  title.onclick=()=>{
+    const pinned=Boolean(profile.dataset.pinned);
+    if(!pinned)profile.dataset.pinned='true';
+    setSteveProfileOpen(!pinned);
+    markSteveRead();
+  };
+}
+function journalEntries(){
+  return hunt?.id==='howell'?earnedJournalEntries(state,hunt.stages):[];
+}
+function journalUnread(){
+  return journalEntries().filter(entry=>!state.journalRead?.includes(entry.id));
+}
+function updateJournalAlert(){
+  const unread=journalUnread();
+  const tabDot=$('#journal-tab-dot');
+  if(tabDot){
+    tabDot.hidden=!unread.length;
+    tabDot.parentElement.setAttribute('aria-description',unread.length?`${unread.length} unread entries`:'');
+  }
+  const visible=journalAlert?.save===state&&journalAlert?.banner&&unread.some(entry=>entry.id===journalAlert.id);
+  $('#journal-banner').hidden=!visible;
+  const scannerAlert=$('#scanner-journal-banner');
+  if(scannerAlert)scannerAlert.hidden=!visible;
+}
+function announceJournal(entry){
+  clearTimeout(journalBannerTimeout);
+  const alert=journalAlert={save:state,id:entry.id,banner:true};
+  updateJournalAlert();
+  journalBannerTimeout=setTimeout(()=>{alert.banner=false;updateJournalAlert();},6000);
+  const play=()=>{
+    if(alert.save!==state)return;
+    playGameTone(660,{offset:.36,length:.12,type:'triangle',level:.10});
+    playGameTone(990,{offset:.47,length:.17,type:'triangle',level:.11});
+  };
+  const ready=unlockGameAudio();
+  if(ready)ready.then(play);else play();
+}
+function openJournalAlert(){
+  if(journalAlert?.save!==state||hunt?.id!=='howell')return;
+  const id=journalAlert.id;
+  journalAlert.banner=false;
+  if(modal.open)modal.close();
+  tab='journal';
+  renderGame();
+  const entry=$(`#journal-entry-${id}`);
+  if(!entry)return;
+  entry.open=true;
+  entry.querySelector('summary').focus({preventScroll:true});
+  entry.scrollIntoView({block:'start'});
+}
+on('#journal-banner','click',openJournalAlert);
+function missionHint(s){
+  const count=state.hints[s.id]||0;
+  return `<details><summary>Need a nudge? (${count}/${s.hints.length} hints revealed)</summary><div>${s.hints.slice(0,count).map(h=>`<p class="hint">${esc(h)}</p>`).join('')}</div>${count<s.hints.length?'<button id="hint" class="quiet">Reveal next hint</button>':''}</details>`;
+}
+function bindHint(s){
   on('#hint','click',event=>{
     const count=state.hints[s.id]||0;
+    if(count>=s.hints.length)return;
     state.hints[s.id]=count+1;
     save();
     const details=event.currentTarget.closest('details');
@@ -237,54 +331,254 @@ function renderMission(){
     details.querySelector('summary').textContent=`Need a nudge? (${count+1}/${s.hints.length} hints revealed)`;
     if(count+1===s.hints.length)event.currentTarget.remove();
   });
+}
+function commanderBriefing(){
+  return hunt.story.briefing.paragraphs.map(paragraph=>`<p>${esc(paragraph)}</p>`).join('');
+}
+function renderMission(){
+  clearMap();
+  stopMissionNarration?.();
+  stopMissionNarration=null;
+  const s=stage(), view=$('#view');
+  if(hunt.id==='howell'){renderHowellMission(view,s);return;}
+  if(!s){
+    view.innerHTML='<section class="panel narrow"><h2>A treasure worthy of a captain.</h2><button id="victory-journal">Open your journal →</button></section>';
+    on('#victory-journal','click',()=>openAdventureTool('journal','#view'));
+    return;
+  }
+  const previous=hunt.stages[state.completed.length-1];
+  view.innerHTML=`${previous?`<div class="mission-confirmation" role="status"><strong>Checkpoint complete · ${esc(previous.title)}</strong> <span>Recovered: ${esc(previous.artifact)}</span></div>`:''}
+    <section class="panel narrow"><span class="eyebrow">${esc(hunt.narrator)} / FIELD TRANSMISSION</span><h2>${esc(s.title)}</h2><p class="briefing">${esc(s.text)}</p>
+    <audio id="briefing-audio" preload="none" controls src="${esc(s.audio)}"></audio><button id="speak" class="quiet">Read aloud</button>
+    <div class="objective"><h3>Reach the checkpoint</h3><p id="gps-status" role="status"></p><div class="row">
+    <button id="gps" class="mission-action">${state.mode==='demo'?'Simulate arrival':'Enable location'}</button><button id="stop-gps" class="text-button" ${state.mode==='demo'?'hidden':''}>Stop location</button></div>
+    <div id="arrived-challenge"></div></div>${missionHint(s)}</section>`;
+  bindMissionNarration(s);
+  bindHint(s);
+  on('#gps','click',()=>{if(state.mode==='field')requestLocation();else{demoArrived=true;updateLocationUI();}});
+  on('#stop-gps','click',()=>{stopLocation();updateLocationUI();});
+  updateLocationUI();
+}
+function renderHowellMission(view,s){
+  const phase=state.cooling?.phase;
+  const override=phase==='override';
+  const chatHeat=override?100:[0,15,32,50,67,82][state.completed.length]??0;
+  const avatar=override?'steve-profile-red.png':'steve-profile-green.png';
+  const checkedIn=['locate','detected','cooled','override'].includes(phase);
+  const step={solved:1,locate:2,detected:2,cooled:3,override:3}[phase]??0;
+  const previous=hunt.stages[state.completed.length-1];
+  const agent=(message,extra='')=>`<article class="steve-message" tabindex="-1" ${extra}><span class="chat-author">STEVE</span><p>${esc(message)}</p></article>`;
+  const reply=message=>`<article class="steve-message player"><span class="chat-author">You</span><p>${esc(message)}</p></article>`;
+  const story=(message,sender='STEVE')=>message?`<article class="steve-message" tabindex="-1"><span class="chat-author">${sender}</span><p>${esc(message.text)}</p>${message.audio?`<audio data-story-audio controls preload="none" aria-label="${esc(message.title)}" src="${esc(message.audio)}"></audio>`:''}</article>`:'';
+  const prize=settings.howell.prize?.trim();
+  const victory=`All Mega AI chips are stable. ${state.mode==='demo'&&prize?'Your demo prize is ready.':prize||'[Prize and hiding spot pending]'}`;
+  const attempts=riddleReplies?.save===state&&riddleReplies.stage===s?.id?riddleReplies.attempts:[];
+  const responses=attempts.map(({text,correct})=>reply(text)+(correct?'':agent('That answer doesn’t match. Take another look at the clue.'))).join('');
+  const accepted=phase&&!attempts.some(attempt=>attempt.correct)?reply(answerFor(s)):'';
+  const composer=s&&!phase?`<form id="riddle-form" class="steve-compose"><div><label for="riddle-answer">Your answer</label><input id="riddle-answer" placeholder="Reply to STEVE" maxlength="120" autocomplete="off" required></div><button type="submit">Send</button></form>`:'';
+  view.innerHTML=`<section id="mission-message" class="steve-chat narrow" data-phase="${phase||''}" style="--steve-heat: ${chatHeat}%" aria-labelledby="mission-message-title">
+    <header class="steve-chat-head">
+      <img class="steve-channel-icon" src="assets/${avatar}" width="48" height="48" alt="">
+      <div id="steve-profile">
+        <p>Agency field channel</p><h1 id="mission-message-title" aria-label="STEVE" tabindex="-1">
+          <button id="steve-chat-title" type="button" aria-expanded="false" aria-controls="steve-full-name" aria-describedby="steve-full-name">STEVE ${steveDot()}</button>
+        </h1>
+        <span id="steve-full-name" role="tooltip" hidden>${esc(source.hunt.guideFullName)}</span>
+      </div>
+      <div class="steve-header-controls">
+        <span class="steve-status">${override?'Override':'Online'}</span>
+        ${s?`<button id="speak" class="quiet steve-read-clue" type="button" aria-label="Read clue aloud" title="Read clue aloud">
+          <svg class="steve-speaker-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Zm4 4a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>
+          <svg class="steve-stop-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+        </button>`:''}
+      </div>
+    </header>
+    <div class="steve-thread" role="log" aria-label="Mission messages" tabindex="0">
+      ${!previous&&s?story(hunt.story.welcome):''}
+      ${previous?agent(`${previous.short} chip cooled. Tool unlocked: ${previous.artifact}.`):''}
+      ${previous?.id==='lake'?story(hunt.story.lakeSignal,'Intercepted signal')+story(previous.coolingStory):''}
+      ${s?.id==='treasure'?story(hunt.story.restored,'Agency'):''}
+      ${s?agent(state.mode==='demo'?s.demoText:s.text,'id="riddle-message"'):agent(victory)}
+      ${s&&!phase?agent('Which location does the clue point to?'):''}
+      ${s&&state.mode==='demo'&&!phase?agent(`Demo answer: ${answerFor(s)}`):''}
+      ${responses}${accepted}
+      ${phase?agent(`That’s right. Head to ${s.short} and confirm arrival when your check-in appears.`):''}
+      ${checkedIn?story(s.arrivalStory)+agent('Check-in confirmed. Find the hidden Quantum AI chip and scan its QR code with your Heat Scanner.'):''}
+      ${phase==='detected'?agent(`Mega AI Chip ${s.chipNumber} detected. Press Cool chip in the scanner.`):''}
+      ${phase==='cooled'?agent(s.type==='nodes'?'Chip cooled. Activate all three pool sensors before time runs out.':`Mega AI Chip ${s.chipNumber} is stable at 80°F. Ready for the next transmission?`)+
+        (s.id==='lake'?story(hunt.story.lakeSignal,'Intercepted signal'):'')+story(s.coolingStory):''}
+      ${s?.type==='nodes'&&failedSweep?.save===state?story(hunt.story.sweepFailed):''}
+      ${phase==='override'?story(hunt.story.override)+story(hunt.story.agency,'Agency'):''}
+      ${phase==='override'&&rejectedPassphrase?.save===state?reply(rejectedPassphrase.text)+story({text:'The override is still running. Check the recovered fragments in your Journal and try again.'},'Agency'):''}
+    </div>${composer}
+    ${s?'<audio id="briefing-audio" hidden></audio>':''}
+    ${s?.id==='activation'?'<div class="steve-chat-tools"><button id="open-commander-briefing" class="quiet">Commander briefing</button></div>':''}
+    </section>
+    ${s?`<section class="panel narrow mission-actions"><ol class="mission-phases" aria-label="Mission phases">${['Solve clue','Check in','Scan & cool','Next clue'].map((label,i)=>{
+      return `<li ${step===i?'aria-current="step"':''} ${step>i?'class="done"':''}>${esc(label)}</li>`;
+    }).join('')}</ol><div id="challenge"></div>${missionHint(s)}</section>`:
+      '<section class="panel narrow"><h2>Mission complete</h2><button id="victory-journal">Open your journal →</button></section>'}`;
+  bindSteveProfile();
+  on('#open-commander-briefing','click',()=>showModal(`<h2>${esc(hunt.story.briefing.title)}</h2>${commanderBriefing()}`));
+  if(!s){on('#victory-journal','click',()=>openAdventureTool('journal','#view'));return;}
+  const thread=$('.steve-thread');
+  thread.scrollTop=thread.scrollHeight;
+  bindMissionNarration(s);
+  for(const audio of document.querySelectorAll('[data-story-audio]'))audio.addEventListener('play',()=>{
+    stopMissionNarration?.();
+    for(const other of document.querySelectorAll('[data-story-audio]'))if(other!==audio)other.pause();
+  });
+  bindHint(s);
+  on('#riddle-form','submit',event=>{
+    event.preventDefault();
+    const text=$('#riddle-answer').value.trim();
+    if(!text)return;
+    const correct=normalize(text)===normalize(answerFor(s));
+    riddleReplies={save:state,stage:s.id,attempts:[...attempts,{text,correct}].slice(-4)};
+    if(correct){
+      state.cooling={stage:s.id,phase:'solved'};
+      save();
+    }
+    announceSteve();
+    renderMission();
+    (correct?(checkIn.hidden?$('#gps'):checkIn):$('#riddle-answer'))?.focus({preventScroll:true});
+  });
+  renderHowellActions(s,phase);
+}
+function renderHowellActions(s,phase){
   const challenge=$('#challenge');
-  if(s.coolingNode&&state.cooling){renderCoolingChallenge(challenge);return;}
-  if(s.type==='geo_signal'&&state.scanComplete===s.id){renderAreaScan(challenge,s);return;}
-  if(s.type==='continue'){challenge.innerHTML='<button id="continue" class="mission-action">Continue the mission →</button>';on('#continue','click',complete);}
-  if(['geo_quiz','geo_scan','geo_signal','nodes'].includes(s.type))renderLocation(challenge,s);
-  else if(s.type==='scan'){
-    renderScan(challenge,s);
-    if(state.mode==='field'&&s.mapLocation&&coordinates(checkpointPoint(s))){
-      challenge.insertAdjacentHTML('afterbegin','<p id="gps-status" role="status"></p><button id="briefing-gps" class="quiet">Enable arrival alerts</button>');
-      on('#briefing-gps','click',requestLocation);
+  if(phase==='solved'){
+    challenge.innerHTML=`<h2>Check in at ${esc(s.short)}</h2><p id="gps-status" role="status"></p><div class="row">
+      <button id="gps" class="mission-action" ${watch!==null?'hidden':''}>${state.mode==='demo'?'Simulate arrival':'Enable location'}</button>
+      <button id="stop-gps" class="text-button" ${state.mode==='demo'||watch===null?'hidden':''}>Stop location</button></div>`;
+    on('#gps','click',()=>{
+      if(state.mode==='field'){requestLocation();return;}
+      demoArrived=true;
+      unlockGameAudio();
       updateLocationUI();
+      checkIn.focus();
+    });
+    on('#stop-gps','click',()=>{stopLocation();updateLocationUI();});
+  }
+  if(phase==='locate'||phase==='detected'){
+    challenge.innerHTML='<h2>Scan the Quantum AI chip</h2><button id="cooling-scanner" class="mission-action">Open Heat Scanner</button>';
+    on('#cooling-scanner','click',showHeatScanner);
+  }
+  if(phase==='cooled'&&s.type==='nodes'){
+    challenge.innerHTML=`<h2>Pool sensor sweep</h2><p>Walk to Alpha, Bravo, and Charlie and activate each sensor. Use the sensor map to find their pins.</p>
+    ${failedSweep?.save===state?`<p id="sweep-retry" class="banner" role="status" tabindex="-1">Time’s up. ${failedSweep.activated} of ${sweepSensors.length} sensors activated. Regroup at the pool start to retry.</p>`:''}
+    <div class="row"><button id="toggle-sensor-map" class="quiet" aria-expanded="false" aria-controls="sensor-map-panel">Open sensor map</button>
+    ${state.mode==='field'?'<button id="sweep-gps" class="quiet">Enable location</button>':''}</div><div id="sensor-map-panel" hidden></div><div id="sweep-challenge"></div>`;
+    on('#toggle-sensor-map','click',toggleSensorMap);
+    on('#sweep-gps','click',requestLocation);
+    renderNodes($('#sweep-challenge'),s);
+    updateNodeUI();
+  }else if(phase==='cooled'){
+    challenge.innerHTML=`<button id="next-clue" class="mission-action">${nextCoolingLabel(s)}</button>`;
+    on('#next-clue','click',()=>advanceAfterCooling(s));
+  }else if(phase==='override'){
+    challenge.innerHTML=`<h2>Break STEVE’s override</h2><div class="row"><button id="open-fragments" class="quiet">Open Journal</button><button id="open-cipherwave" class="quiet">Open CipherWave</button></div>
+    <form id="shutdown-form"><label for="shutdown-answer">Shutdown passphrase</label><input id="shutdown-answer" required maxlength="120" autocomplete="off"><button class="mission-action">Shut STEVE down</button></form>`;
+    on('#open-fragments','click',()=>openAdventureTool('journal','#journal-fragments'));
+    on('#open-cipherwave','click',()=>openAdventureTool('kit','#cipherwave'));
+    on('#shutdown-form','submit',event=>{
+      event.preventDefault();
+      const text=$('#shutdown-answer').value.trim();
+      if(!text)return;
+      if(normalize(text)===normalize(howellShutdownPhrase(settings.howell))){complete();return;}
+      rejectedPassphrase={save:state,text};
+      announceSteve();
+      renderMission();
+      $('#shutdown-answer').focus({preventScroll:true});
+    });
+  }
+  updateLocationUI();
+}
+function nextCoolingLabel(s){
+  if(s.type==='nodes')return 'Open sensor sweep';
+  if(s.id==='processor')return 'Open incoming transmission';
+  return s.id==='treasure'?'Reveal the prize':'Read next clue →';
+}
+function advanceAfterCooling(s){
+  if(s.type==='nodes'){renderGame();return;}
+  if(s.id!=='processor'){complete();return;}
+  state.cooling.phase='override';
+  save();
+  announceSteve();
+  renderGame();
+  $('#shutdown-answer')?.focus({preventScroll:true});
+}
+function updateCurrentLocation(){
+  const show=hunt?.id==='howell';
+  $('#current-location').hidden=!show;
+  if(!show)return;
+  const here=['locate','detected','cooled','override'].includes(state.cooling?.phase)
+    ?stage():hunt.stages[state.completed.length-1];
+  $('#current-location-name').textContent=here?.short||'Pending';
+}
+function updateCheckIn(){
+  const s=stage();
+  const ready=s?.coolingNode&&state.cooling?.phase==='solved'&&isArrived(s);
+  const appeared=ready&&checkIn.hidden;
+  checkIn.hidden=!ready;
+  checkIn.disabled=!ready;
+  if(ready)$('#arrival-check-in-label').textContent=`Check in · ${s.short}`;
+  if(appeared){
+    if(gameAudioReady)gameAudioReady.then(()=>{if(!checkIn.hidden&&stage()===s)playCheckpointChime(false);});
+    else playCheckpointChime(false);
+  }
+}
+checkIn.onclick=()=>{
+  const s=stage();
+  if(!s?.coolingNode||state.cooling?.phase!=='solved'||!isArrived(s)){updateCheckIn();return;}
+  state.cooling.phase='locate';
+  save();
+  const ready=unlockGameAudio();
+  if(ready)ready.then(()=>playCheckpointChime(true));
+  else playCheckpointChime(true);
+  announceSteve(.48);
+  tab='mission';
+  renderGame();
+  $('#cooling-scanner')?.focus({preventScroll:true});
+};
+function updateLocationUI(){
+  updateCheckIn();
+  const s=stage(), status=$('#gps-status'), container=$('#arrived-challenge');
+  if(!s)return;
+  if(status){
+    const demo=state.mode==='demo';
+    const target=checkpointPoint(s);
+    const arrived=isArrived(s);
+    status.textContent=demo?(demoArrived?'Simulated position is in range.':'Simulate your position to continue.'):
+      !position?(watch===null?'Enable location when you’re ready to walk.':'Waiting for a GPS fix…'):
+      `${coordinates(target)?Math.round(distance(position,target)*1.09361)+' yd away · ':''}GPS accuracy ±${Math.round(position.accuracy*1.09361)} yd · ${arrived?'In range':'Move closer or wait for an accurate fix'}`;
+    if(!demo&&s.coolingNode){
+      $('#gps').hidden=watch!==null;
+      $('#stop-gps').hidden=watch===null;
     }
   }
-  else if(s.type==='audio'){
-    challenge.innerHTML=`<h3>Find the shutdown passphrase</h3>
-      <p>Read the fragments in order in your Journal, or decode the repeating Agency signal in CipherWave. Enter the passphrase here when you have it.</p>
-      <div class="row"><button id="open-counter-journal" class="mission-action">Open Journal</button><button id="open-cipher" class="mission-action">Open CipherWave</button></div>
-      <form id="phrase-form"><label for="phrase">Shutdown passphrase</label><input id="phrase" maxlength="120" autocomplete="off" required><button class="mission-action" style="margin-top:12px">Break the override →</button></form>`;
-    on('#open-counter-journal','click',()=>openAdventureTool('journal','#passphrase-fragments'));
-    on('#open-cipher','click',()=>openAdventureTool('kit','#cipherwave'));
-    on('#phrase-form','submit',e=>{e.preventDefault();if(normalize($('#phrase').value)===normalize(answerFor(s)))complete();else notify('That phrase did not break the override. Check your Journal fragments or the decoded Agency signal.');});
-  }
+  if(!container)return;
+  if(!isArrived(s)){container.replaceChildren();return;}
+  if(container.firstChild)return;
+  if(s.type==='geo_scan'){renderScan(container,s);return;}
+  container.innerHTML=`<h3>${esc(s.question)}</h3>${state.mode==='demo'?`<p class="fine">Demo answer: ${esc(answerFor(s))}</p>`:''}<div class="choices">${s.options.map((option,i)=>`<button data-answer="${i}">${esc(option)}</button>`).join('')}</div>`;
+  container.querySelectorAll('[data-answer]').forEach(button=>button.onclick=()=>{
+    if(!isArrived(s)){updateLocationUI();notify('Wait for a fresh GPS fix within range.');return;}
+    if(normalize(s.options[Number(button.dataset.answer)])===normalize(answerFor(s)))complete();
+    else notify('Take another look at the landmark and try again.');
+  });
 }
 function isArrived(s){return state.mode==='demo'?demoArrived:withinRange(position,settings[hunt.id].locations[s.location],settings[hunt.id].arrivalRadiusMeters);}
 function checkpointPoint(stage){return settings[hunt.id].locations[stage.location??stage.mapLocation];}
-function undergroundMapUnlocked(){
-  return hunt?.id==='howell'&&(state.poolMapUnlocked||state.completed.includes('sensors'));
-}
-function unlockPoolMap(current){
-  if(hunt.id!=='howell'||current.id!=='sensors'||undergroundMapUnlocked())return false;
-  state.poolMapUnlocked=true;
-  save();
-  return true;
-}
-function revealPoolMap(current){
-  if(!unlockPoolMap(current))return false;
-  const access=$('#pool-map-access');
-  if(access)access.hidden=false;
-  if(tab==='map')renderMap();
-  return true;
-}
-function vicinityRadius(arrivalRadius){return Math.max(45,arrivalRadius*3);}
 function unlockGameAudio(){
   const AudioContext=window.AudioContext||window.webkitAudioContext;
   if(!AudioContext)return;
   try{
     gameAudio??=new AudioContext();
-    if(gameAudio.state==='suspended'||gameAudio.state==='interrupted')return gameAudio.resume().catch(()=>{});
+    if(gameAudio.state==='suspended'||gameAudio.state==='interrupted'){
+      gameAudioReady??=gameAudio.resume().catch(()=>{}).finally(()=>{gameAudioReady=null;});
+      return gameAudioReady;
+    }
   }catch{/* The game also gives visual feedback. */}
 }
 function playGameTone(frequency,{offset=0,length=0.28,level=0.1,type='sine'}={}){
@@ -316,31 +610,6 @@ function playSweepBuzzer(){
   playGameTone(146.83,{length:0.23,level:0.12,type:'sawtooth'});
   playGameTone(110,{offset:0.28,length:0.40,level:0.12,type:'sawtooth'});
 }
-function updateCheckpointProximity(){
-  const current=stage();
-  if(state?.mode!=='field'||!current||!position)return;
-  const point=checkpointPoint(current);
-  if(!coordinates(point))return;
-  if(checkpointProximity?.save!==state||checkpointProximity.stage!==current.id){
-    checkpointProximity={save:state,stage:current.id,near:false,arrived:false};
-  }
-  const radius=settings[hunt.id].arrivalRadiusMeters;
-  const place=current.mapLabel?.split(' · ')[0]??current.title;
-  if(withinRange(position,point,radius)){
-    const mapRevealed=revealPoolMap(current);
-    if(checkpointProximity.arrived||modal.open||arrivalAlert.open)return;
-    checkpointProximity.near=true;
-    checkpointProximity.arrived=true;
-    $('#arrival-title').textContent=`You have arrived at ${place}`;
-    $('#arrival-map-unlock').hidden=!mapRevealed;
-    arrivalAlert.showModal();
-    playCheckpointChime(true);
-  }else if(!checkpointProximity.near&&withinRange(position,point,vicinityRadius(radius))){
-    checkpointProximity.near=true;
-    playCheckpointChime(false);
-    notify(`You’re near ${place}. Keep heading toward the map pin.`);
-  }
-}
 function bindMissionNarration(stage){
   const button=$('#speak');
   const recording=$('#briefing-audio');
@@ -350,7 +619,14 @@ function bindMissionNarration(stage){
   let startTimer;
   let starting=false;
   let request=0;
-  const setPlaying=active=>{button.textContent=active?'Stop reading':'Read aloud';};
+  const setPlaying=active=>{
+    if(button.classList.contains('steve-read-clue')){
+      const label=active?'Stop reading':'Read clue aloud';
+      button.setAttribute('aria-label',label);
+      button.title=label;
+      button.toggleAttribute('data-reading',active);
+    }else button.textContent=active?'Stop reading':'Read aloud';
+  };
   const unavailable=()=>notify('Narration couldn’t play. You can read the full briefing on screen.');
 
   function clearSpeech(){
@@ -371,7 +647,7 @@ function bindMissionNarration(stage){
 
   function speakOnDevice(){
     if(!synth||!window.SpeechSynthesisUtterance){setPlaying(false);unavailable();return;}
-    const speech=new window.SpeechSynthesisUtterance($('.briefing').textContent);
+    const speech=new window.SpeechSynthesisUtterance(($('#riddle-message p')||$('.briefing')).textContent);
     const voices=synth.getVoices();
     speech.voice=voices.find(voice=>profile?.voiceHint&&voice.name.includes(profile.voiceHint))
       ??voices.find(voice=>voice.lang.startsWith('en')&&voice.localService)
@@ -413,7 +689,7 @@ function bindMissionNarration(stage){
   }
   button.onclick=async()=>{
     if(starting||utterance||!recording.paused){stop();return;}
-    openMissionMessage(stage);
+    document.querySelectorAll('[data-story-audio]').forEach(audio=>audio.pause());
     $('#challenge audio')?.pause();
     if(!recording.hasAttribute('src')){speakOnDevice();return;}
     const attempt=++request;
@@ -428,217 +704,32 @@ function bindMissionNarration(stage){
     }
   };
 }
-function renderLocation(container,s){
-  const sweepGuide=s.type==='nodes'?`<h3>How to run the sweep</h3>
-    <ol class="sweep-instructions">
-      <li>Find gray pins 1 (Alpha), 2 (Bravo), and 3 (Charlie) on the sensor map.</li>
-      <li>Walk to each pin. When you’re close enough, tap <strong>Activate sensor</strong> for that location.</li>
-      <li>Activate all three in any order before time runs out to initiate the sequence.</li>
-    </ol>${state.mode==='demo'?'<p class="fine">In the demo, you can activate all three right here.</p>':''}
-    ${failedSweep?.save===state?`<p id="sweep-retry" class="banner" role="status" tabindex="-1"><strong>Time’s up.</strong> ${failedSweep.activated} of ${sweepSensors.length} sensors activated. Regroup at the pool checkpoint, then tap Begin sensor sweep to try again.</p>`:''}
-    <button id="toggle-sensor-map" class="mission-action" aria-expanded="false" aria-controls="sensor-map-panel">Open sensor map</button>
-    <div id="pool-map-access" class="banner underground-unlock" ${undergroundMapUnlocked()?'':'hidden'}><strong>Underground map unlocked.</strong> <button id="open-underground-map" class="mission-action">Open underground map</button></div>
-    <div id="sensor-map-panel" hidden></div>`:'';
-  container.innerHTML=`<h3>Reach the checkpoint</h3><p class="fine">${state.mode==='demo'?'Use the arrival simulator to explore this stage.':'GPS confirms arrival before the challenge opens. Stay on the approved route.'}</p><p id="gps-status" role="status"></p><div class="row"><button id="gps" class="mission-action">${state.mode==='demo'?'Simulate arrival':'Enable location'}</button><button id="stop-gps" class="text-button" ${state.mode==='demo'?'hidden':''}>Stop location</button></div>${sweepGuide}<div id="arrived-challenge"></div>`;
-  on('#toggle-sensor-map','click',toggleSensorMap);
-  on('#open-underground-map','click',()=>{surfaceMapSave=null;openAdventureTool('map','#field-map-panel');});
-  on('#gps','click',()=>{
-    if(state.mode!=='demo'){requestLocation();return;}
-    if(demoArrived)return;
-    demoArrived=true;
-    if(revealPoolMap(s))notify('Underground map unlocked. Open the Map tab to see what’s beneath the pool.');
-    const unlocked=unlockGameAudio();
-    if(unlocked){
-      const progress=state;
-      unlocked.then(()=>{if(state===progress&&stage()===s)playCheckpointChime(true);});
-    }else playCheckpointChime(true);
-    updateLocationUI();
-  });
-  on('#stop-gps','click',()=>{stopLocation();updateLocationUI();});
-  updateLocationUI();
-}
-function updateLocationUI(){
-  const s=stage();if(!s)return;
-  const status=$('#gps-status');
-  if(status){
-    if(state.mode==='demo')status.textContent=demoArrived?'Simulated arrival confirmed.':'No GPS used in demo mode.';
-    else if(!position)status.textContent=watch!==null?'Finding your location…':'Location is off. Enable it when ready.';
-    else{
-      const target=checkpointPoint(s), radius=settings[hunt.id].arrivalRadiusMeters;
-      const detail=Date.now()-position.at>=20000?'Waiting for a fresh fix':
-        withinRange(position,target,radius)?'Arrival confirmed':
-        withinRange(position,target,vicinityRadius(radius))?'Nearby · Keep heading toward the pin':
-        'Move closer or wait for a more accurate fix';
-      status.textContent=`${coordinates(target)?Math.round(distance(position,target)*1.09361)+' yd to checkpoint · ':''}GPS accuracy ±${Math.round(position.accuracy*1.09361)} yd · ${detail}`;
-    }
-  }
-  const container=$('#arrived-challenge');if(!container)return;
-  if(s.type==='nodes'&&state.timer){if(!container.firstChild)renderNodes(container,s);return;}
-  if(s.type==='geo_signal'&&container.dataset.scanStarted)return;
-  if(!isArrived(s)){container.innerHTML='';return;}
-  if(container.firstChild)return;
-  if(s.type==='geo_quiz'){
-    container.innerHTML=`<h3 style="margin-top:25px">${esc(s.question)}</h3>${state.mode==='demo'?`<p class="fine">Demo answer: ${esc(answerFor(s))}</p>`:''}<div class="choices">${s.options.map((option,i)=>`<button class="mission-action" data-answer="${i}">${esc(option)}</button>`).join('')}</div>`;
-    container.querySelectorAll('[data-answer]').forEach(b=>b.onclick=()=>{
-      if(!isArrived(s)){updateLocationUI();notify('A fresh location fix within range is needed.');return;}
-      if(normalize(s.options[Number(b.dataset.answer)])!==normalize(answerFor(s))){
-        notify('Take another look at the landmark and try again.');
-        return;
-      }
-      if(!s.coolingNode){complete();return;}
-      state.cooling={stage:s.id,phase:'locate'};
-      save();
-      renderCoolingChallenge($('#challenge'),true);
-    });
-  }else if(s.type==='geo_scan')renderScan(container,s);
-  else if(s.type==='geo_signal')renderAreaScan(container,s);
-  else if(s.type==='nodes')renderNodes(container,s);
-}
-function coolingNextMission(){
-  return 'Continue to '+hunt.stages[state.completed.length+1].title+' →';
-}
-function renderCoolingChallenge(container,focus=false){
-  const cooled=state.cooling.phase==='cooled';
-  container.innerHTML=cooled
-    ? `<h3 tabindex="-1">Cooling complete. Well done, agents!</h3><p>Mega AI Chip 01 is stable at 80°F. Continue when your team is ready.</p><button id="cooling-continue" class="mission-action">${esc(coolingNextMission())}</button>`
-    : '<h3 tabindex="-1">Correct! Heat signature unlocked.</h3><p>Open the Heat Scanner and look for Mega AI Chip 01. When you find its heat signature, tap <strong>Initiate cooling procedure</strong>.</p><button id="cooling-scanner" class="mission-action">Open Heat Scanner</button>';
-  on('#cooling-scanner','click',showHeatScanner);
-  on('#cooling-continue','click',complete);
-  if(focus)container.querySelector('h3').focus();
-}
-function renderAreaScan(container,s){
-  container.innerHTML=`<div class="row">
-    <button id="perform-scan" class="mission-action">Perform scan</button>
-    <button id="stop-area-scan" class="quiet" hidden>Stop scan</button>
-    <button id="continue-area-scan" class="mission-action" hidden>Continue the mission →</button>
-  </div>
-  <svg class="scan-waveform" viewBox="0 0 320 72" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M0 36 H320" vector-effect="non-scaling-stroke"></path>
-  </svg>
-  <audio hidden></audio><p role="status"></p>`;
-  const button=container.querySelector('#perform-scan');
-  const stop=container.querySelector('#stop-area-scan');
-  const next=container.querySelector('#continue-area-scan');
-  const audio=container.querySelector('audio');
-  const status=container.querySelector('[role="status"]');
-  const waveform=container.querySelector('.scan-waveform path');
-  const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const briefing=$('.briefing');
-  let playing=false;
-  let playbackAttempt=0;
-  let waveformFrame;
-  briefing.setAttribute('aria-live','polite');
-
-  function drawWaveform(){
-    if(!playing||!audio.isConnected)return;
-    const time=reduceMotion.matches?0:audio.currentTime;
-    let trace='M0 36';
-    for(let x=4;x<=320;x+=4){
-      const amplitude=Math.sin(Math.PI*x/320)*(13+8*Math.sin(x/34-time*5));
-      const y=36+amplitude*Math.sin(x/8-time*14);
-      trace+=` L${x} ${y.toFixed(1)}`;
-    }
-    waveform.setAttribute('d',trace);
-    if(!reduceMotion.matches)waveformFrame=requestAnimationFrame(drawWaveform);
-  }
-  function showResult(){
-    stopMissionNarration?.();
-    briefing.textContent=s.result;
-    const narration=$('#briefing-audio');
-    narration.src=s.resultAudio;
-    if(hunt.id==='howell')$('#mission-message-title').textContent=s.title+' scan result';
-    else narration.hidden=false;
-    updateMissionMessageNotice(s);
-    button.textContent='Perform scan again';
-    button.classList.replace('mission-action','quiet');
-    next.hidden=false;
-  }
-  function finishPlayback(message){
-    playbackAttempt++;
-    playing=false;
-    button.disabled=false;
-    stop.hidden=true;
-    cancelAnimationFrame(waveformFrame);
-    waveform.setAttribute('d','M0 36 H320');
-    status.textContent=message;
-  }
-  if(state.scanComplete===s.id){
-    showResult();
-    status.textContent='Scan complete. You can replay it or continue the mission.';
-  }
-
-  audio.addEventListener('playing',()=>{
-    cancelAnimationFrame(waveformFrame);
-    drawWaveform();
-  });
-  audio.addEventListener('ended',()=>{
-    if(!audio.isConnected||!playing||!audio.ended)return;
-    if(state.scanComplete!==s.id){
-      state.scanComplete=s.id;
-      save();
-      showResult();
-    }
-    finishPlayback('Scan complete. You can replay it or continue the mission.');
-  });
-  audio.addEventListener('pause',()=>{
-    if(!audio.ended&&audio.isConnected&&playing)finishPlayback(state.scanComplete===s.id
-      ?'Replay paused. You can replay it or continue the mission.'
-      :'Scan paused. Tap Perform scan to resume.');
-  });
-  stop.onclick=()=>{
-    finishPlayback('Replay stopped. You can replay it or continue the mission.');
-    audio.pause();
-    audio.currentTime=0;
-    button.focus();
-  };
-  next.onclick=()=>{
-    if(state.scanComplete!==s.id)return;
-    finishPlayback('');
-    audio.pause();
-    complete();
-  };
-  button.onclick=async()=>{
-    const replay=state.scanComplete===s.id;
-    if(!replay&&!container.dataset.scanStarted&&!isArrived(s)){updateLocationUI();return;}
-    stopMissionNarration?.();
-    const attempt=++playbackAttempt;
-    playing=true;
-    button.disabled=true;
-    stop.hidden=!replay;
-    status.textContent=replay?'Replaying the scan…':'Scanning…';
-    container.dataset.scanStarted='true';
-    try{
-      if(!audio.src){
-        const {samples,sampleRate}=encodeSignal(s.signal);
-        const url=URL.createObjectURL(new Blob([wavBytes(samples,sampleRate)],{type:'audio/wav'}));
-        resources.push(url);
-        audio.src=url;
-      }
-      if(replay)audio.currentTime=0;
-      await audio.play();
-    }catch{
-      if(!audio.isConnected||attempt!==playbackAttempt)return;
-      finishPlayback(replay?'The replay could not play. You can try again or continue the mission.'
-        :'The scan audio could not play. Tap Perform scan to try again.');
-    }
-  };
-}
 function requestLocation(){
   if(!window.isSecureContext){notify('Phone GPS requires HTTPS. Use the GitHub Pages address; localhost works only on this computer.');return;}
   if(!navigator.geolocation){notify('This browser does not support location. Ask the organizer for a manual checkpoint override.');return;}
   unlockGameAudio();
   if(watch!==null)return;
-  watch=navigator.geolocation.watchPosition(p=>{position={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,at:p.timestamp};updateLocationUI();updateNodeUI();updateMapPosition();updateCheckpointProximity();},error=>{const messages={1:'Location denied. Allow location in your browser settings, then try again.',2:'Location unavailable. Move into an open area and try again.',3:'Location timed out. Try again outdoors.'};notify(messages[error.code]||error.message);stopLocation();updateLocationUI();},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
+  watch=navigator.geolocation.watchPosition(p=>{position={lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy,at:p.timestamp};clearTimeout(locationExpiry);locationExpiry=setTimeout(updateLocationUI,Math.max(0,20000+position.at-Date.now()));updateLocationUI();updateNodeUI();updateMapPosition();},error=>{const messages={1:'Location denied. Allow location in your browser settings, then try again.',2:'Location unavailable. Move into an open area and try again.',3:'Location timed out. Try again outdoors.'};notify(messages[error.code]||error.message);stopLocation();updateLocationUI();updateMapPosition();},{enableHighAccuracy:true,maximumAge:0,timeout:20000});
   updateLocationUI();
 }
 function renderScan(container,s){
   container.innerHTML=`<h3 style="margin-top:20px">Find the access marker</h3><p>Scan the QR with your phone’s camera, tap the NFC tag, or enter the printed code below.</p><form id="unlock-form"><label for="unlock">Marker code or full unlock URL</label><input id="unlock" autocomplete="off" required><button class="mission-action" style="margin-top:12px">Unlock checkpoint →</button></form><button id="camera" class="mission-action" style="margin-top:12px">Scan with this browser</button>${state.mode==='demo'?`<p class="fine">Demo marker: <code>${esc(s.token)}</code></p><button id="demo-scan" class="mission-action">Simulate marker scan</button>`:''}`;
   on('#unlock-form','submit',e=>{e.preventDefault();tryUnlock($('#unlock').value);});on('#demo-scan','click',()=>tryUnlock(s.token));on('#camera','click',safeRun(startScanner));
 }
+function markerToken(raw){
+  const token=String(raw).trim();
+  if(!token.includes('#/unlock/'))return token;
+  try{return decodeURIComponent(token.split('#/unlock/')[1]);}catch{return null;}
+}
 function tryUnlock(raw){
-  let token=String(raw).trim();if(token.includes('#/unlock/')){try{token=decodeURIComponent(token.split('#/unlock/')[1]);}catch{notify('Malformed unlock URL.');return;}}
+  const token=markerToken(raw);
   const s=stage();if(!s){notify('This adventure is already complete.');return;}
   if(s.token!==token){notify('This marker does not match your current checkpoint. Complete the earlier clues first.');return;}
+  if(s.coolingNode){
+    if(!['locate','detected'].includes(state.cooling?.phase)){notify('Confirm arrival before scanning this Quantum AI chip.');return;}
+    if(state.cooling.phase==='locate')announceSteve();
+    state.cooling.phase='detected';save();tab='mission';renderGame();showHeatScanner();return;
+  }
   if(s.location&&!isArrived(s)){notify('Enable location and reach this checkpoint before using its marker. You can enter the code again after arrival.');return;}
   complete();
 }
@@ -653,7 +744,7 @@ function renderNodes(container,s){
   if(!state.timer){
     container.innerHTML=`<p>${untimed?'The organizer has disabled the timer.':`You’ll have ${seconds} seconds once you tap Begin sensor sweep.`}</p><button id="begin-sweep" class="mission-action">Begin sensor sweep</button>`;
     on('#begin-sweep','click',()=>{
-      if(!isArrived(s)){notify('Confirm arrival before beginning the sweep.');return;}
+      if(state.mode==='field'&&!isArrived(s)){notify('Return to the pool starting point and wait for a fresh GPS fix.');return;}
       failedSweep=null;
       $('#sweep-retry')?.remove();
       state.timer={deadline:Date.now()+seconds*1000,captured:[]};
@@ -674,7 +765,7 @@ function renderNodes(container,s){
     save();
     updateNodeUI();
   });
-  on('#restart-sweep','click',()=>{state.timer=null;save();stopSweepUpdates();renderNodes(container,s);});
+  on('#restart-sweep','click',()=>{state.timer=null;save();stopSweepUpdates();renderMission();});
 }
 function startSweepUpdates(){
   unlockGameAudio();
@@ -817,12 +908,19 @@ function toggleSensorMap(event){
 }
 function renderMap(){
   clearMap();
+  const isHowell=hunt.id==='howell';
+  const current=stage();
+  if(isHowell&&!state.completed.includes('security')){
+    $('#view').innerHTML='<section class="panel"><h2>Field Map</h2><p>Cool the chip at Nosy T to unlock the Field Map.</p></section>';
+    return;
+  }
   const locations=settings[hunt.id].locations;
-  const stops=hunt.stages.map((s,i)=>({s,i,label:s.mapLabel??s.title,point:locations[s.mapLocation??s.location]}));
+  const stops=hunt.stages.map((s,i)=>({s,i,label:s.mapLabel??s.title,point:locations[s.mapLocation??s.location]}))
+    .filter(({i})=>!isHowell||i<state.completed.length||(i===state.completed.length&&state.cooling));
   const entries=stops.filter(({point})=>coordinates(point));
-  const sensors=hunt.id==='howell'?sweepMapPoints():[];
+  const sensors=isHowell&&(state.completed.includes('sensors')||(current?.id==='sensors'&&state.cooling?.phase==='cooled'))?sweepMapPoints():[];
   const mapPoints=[...entries,...sensors].map(({point})=>point);
-  const sites=undergroundMapUnlocked()?undergroundSites(locations):[];
+  const sites=isHowell&&state.completed.includes('processor')?undergroundSites(locations):[];
   const networkControls=sites.length?`<div class="row underground-map-control">
     <button id="toggle-underground-map" class="quiet" aria-pressed="false">Underground layer</button>
     <span id="map-layer-status" class="fine" role="status"></span>
@@ -860,10 +958,10 @@ function renderMap(){
   map=createFieldMap('map');
   surfaceLayer=L.layerGroup().addTo(map);
   addNamedPins(map,[...entries.map(({s,i,label,point})=>({
-    label,point,classes:`checkpoint-pin ${i<state.completed.length?'complete':'pending'} ${s.mapLocation==='snave'?'house-marker':''}`
+    label,point,classes:`checkpoint-pin ${i<state.completed.length?'complete':'pending'} ${s.location==='snave'?'house-marker':''}`
   })),...sensors],surfaceLayer);
-  const current=entries.find(({s,i})=>s.location&&i===state.completed.length);
-  if(current)L.circle(current.point,{radius:settings[hunt.id].arrivalRadiusMeters,color:'#b4283e',weight:1}).addTo(surfaceLayer);
+  const target=entries.find(({s,i})=>s.location&&i===state.completed.length);
+  if(target)L.circle(target.point,{radius:settings[hunt.id].arrivalRadiusMeters,color:'#b4283e',weight:1}).addTo(surfaceLayer);
   addSensorRanges(surfaceLayer,sensors);
   if(sites.length){
     networkLayer=L.layerGroup();
@@ -877,11 +975,11 @@ function updateMapPosition(){
   if(!map)return;mapMarkers.forEach(m=>m.remove());mapMarkers=[];if(position){mapMarkers.push(L.marker([position.lat,position.lng],{icon:L.divIcon({className:'',html:'<div class="pin player"></div>',iconSize:[16,16]})}).addTo(map).bindPopup('Your latest position'));mapMarkers.push(L.circle([position.lat,position.lng],{radius:position.accuracy,color:'#3881b5',weight:1}).addTo(map));}
 }
 function renderKit(){
-  const shutdownMission=stage()?.id==='countermeasure';
+  const override=hunt.id==='howell'&&state.cooling?.phase==='override';
   let agencyWav;
   const agencyRecording=()=>{
     if(!agencyWav){
-      const {samples,sampleRate}=encodeRepeatedSignal(settings.howell.shutdownPhrase.trim());
+      const {samples,sampleRate}=encodeRepeatedSignal(howellShutdownPhrase(settings.howell));
       agencyWav=wavBytes(samples,sampleRate);
     }
     return agencyWav;
@@ -889,15 +987,14 @@ function renderKit(){
   $('#view').innerHTML=`<div id="field-kit">
     <section class="panel">
       <h2>Heat Scanner</h2>
-      <p>View your surroundings through a red camera filter.</p>
-      <button id="open-heat-scanner" class="mission-action">Open Heat Scanner</button>
+      <p>${hunt.id==='howell'&&!heatScannerUnlocked()?'Check in at SNAVE to activate the Heat Scanner.':'Find Quantum AI markers through the heat visor.'}</p>
+      <button id="open-heat-scanner" class="mission-action" ${hunt.id==='howell'&&!heatScannerUnlocked()?'disabled':''}>Open Heat Scanner</button>
     </section>
     <section class="panel" id="cipherwave">
       <h2>CipherWave</h2>
       <p>Have you ever heard a robot talking or beeping? CipherWave can translate those sounds into a message.</p>
-      ${shutdownMission?`<h3>Repeating Agency signal</h3><p>The recording sends the encoded passphrase twice. Press play to hear it, or decode it here.</p>
-        <audio id="agency-signal-preview" controls preload="none" aria-label="Repeating CipherWave Agency signal"></audio>
-        <div class="row"><button id="decode-agency-signal" class="mission-action">Decode Agency signal</button><button id="return-from-cipher" class="quiet">Return to shutdown mission</button></div>`:''}
+      ${override?`<h3>Repeating Agency signal</h3><audio id="agency-signal-preview" controls preload="none" aria-label="Repeating Agency signal"></audio>
+      <div class="row"><button id="decode-agency-signal" class="mission-action">Decode Agency signal</button><button id="return-from-cipher" class="quiet">Return to shutdown prompt</button></div>`:''}
       <div class="banner">Microphone reception is experimental. Start with a WAV upload. Record one complete message, including its opening low tone.</div>
       <label for="audio-file">Decode an audio file</label><input id="audio-file" type="file" accept="audio/*">
       <button id="record" class="quiet cipher-record-button">
@@ -912,146 +1009,192 @@ function renderKit(){
       </div>
       <p id="record-status" class="fine" role="status">Recording stays on this device. Maximum recording: 60 seconds.</p>
       <pre id="decoded" aria-live="polite">Awaiting a signal…</pre>
-      ${hunt.id==='howell'?'<button id="sample" class="quiet">Download Agency signal (.wav)</button><p class="fine">Organizer: play this signal on a separate device at the audio checkpoint. A file upload also works as a fallback.</p>':'<p class="fine">This adventure does not currently require an audio cipher.</p>'}
+      ${override?'<button id="sample" class="quiet">Download Agency signal (.wav)</button>':''}
     </section>
     <section class="panel"><h3>Manage your progress</h3><p>Save a short code, download a backup with your notes, or start this game over.</p><button id="transfer" class="quiet">Export / restore progress</button></section>
   </div>`;
-  const preview=$('#agency-signal-preview');
-  if(preview){
-    const url=URL.createObjectURL(new Blob([agencyRecording()],{type:'audio/wav'}));
+  if(override){
+    const wav=new Blob([agencyRecording()],{type:'audio/wav'});
+    const url=URL.createObjectURL(wav);
     resources.push(url);
-    preview.src=url;
+    $('#agency-signal-preview').src=url;
+    on('#decode-agency-signal','click',safeRun(()=>{
+      $('#agency-signal-preview').pause();
+      return decodeBlob(wav);
+    }));
+    on('#return-from-cipher','click',()=>openAdventureTool('mission','#shutdown-form'));
   }
-  on('#decode-agency-signal','click',safeRun(()=>{preview.pause();return decodeBlob(new Blob([agencyRecording()],{type:'audio/wav'}));}));
   on('#sample','click',safeRun(()=>download('agency-signal.wav',agencyRecording(),'audio/wav')));
-  on('#return-from-cipher','click',()=>openAdventureTool('mission','#challenge'));
   on('#audio-file','change',safeRun(async e=>{const file=e.target.files[0];if(!file)return;if(file.size>25*1024*1024)throw Error('Choose an audio file smaller than 25 MB.');await decodeBlob(file);}));
   on('#record','click',safeRun(()=>recordingSession?recordingSession.stop():startRecording()));on('#transfer','click',showTransfer);
   on('#open-heat-scanner','click',showHeatScanner);
 }
+function heatScannerUnlocked(){
+  return state.completed.includes('activation')||['locate','detected','cooled'].includes(state.cooling?.phase);
+}
 function showHeatScanner(){
-  const cooling=state.cooling;
-  const locate=cooling?.phase==='locate';
-  const demoScan=locate&&state.mode==='demo';
-  const chipState=()=>{
-    if(hunt.id!=='howell'||stage()?.id==='processor')return 'hot';
-    if(cooling?.phase==='cooled'||state.completed.includes('security'))return 'cooled';
-    return cooling?'hot':'locked';
-  };
+  const s=stage(), cooling=state.cooling;
+  const active=s?.coolingNode&&['locate','detected'].includes(cooling?.phase);
+  let detected=active&&cooling.phase==='detected';
   showModal(`<h2>Heat Scanner</h2>
+    ${active?'<div class="row scanner-alerts" role="status" aria-live="polite"><button id="scanner-steve-banner" class="quiet" type="button" hidden>New message from STEVE ↗</button><button id="scanner-journal-banner" class="quiet" type="button" hidden>New code fragment in your Journal ↗</button></div>':''}
     <div class="heat-scanner-view">
-      <video autoplay playsinline muted aria-label="Live camera preview"></video>
-      <span class="heat-scanner-reticle" aria-hidden="true"></span>
-      <div class="heat-scanner-label">
-        <span>Howell Sneak</span>
-        <span class="heat-scanner-prototype">Heat Visor - Nandina Prototype v0.4</span>
-      </div>
+    <video autoplay playsinline muted aria-label="Live camera preview"></video>
+    <span class="heat-scanner-reticle" aria-hidden="true"></span>
+    <div class="heat-chip-tag" hidden>
+      <svg viewBox="0 0 140 126" aria-hidden="true">
+        <path class="chip-top" d="M4 34 42 6h94L98 34Z"/><path class="chip-side" d="M98 34 136 6v88l-38 28Z"/><path class="chip-face" d="M4 34h94v88H4Z"/>
+        <path class="chip-hidden-edges" d="M42 6v88h94M42 94 4 122"/>
+      </svg>
+      <div class="heat-chip-reading"><strong>Mega AI<br>Chip ${esc(s?.chipNumber)}</strong><span id="heat-chip-temperature">200°F</span></div>
     </div>
-    <p class="fine" id="heat-scanner-status" role="status"></p>
-    ${locate?'<button id="initiate-cooling" class="mission-action" hidden>Initiate cooling procedure</button>':''}
-    ${demoScan?'<button id="demo-heat-signature" class="mission-action">Simulate heat signature</button>':''}
-    ${cooling?`<div id="heat-cooling-complete" ${locate?'hidden':''}>
-      <h3>Cooling complete. Well done, agents!</h3>
-      <p>Mega AI Chip 01 is stable at 80°F. Continue when your team is ready.</p>
-      <button id="heat-cooling-continue" class="mission-action">${esc(coolingNextMission())}</button>
-    </div>`:''}
-    <button id="start-heat-camera" class="mission-action">Start camera</button>`);
-
-  const view=modalBody.querySelector('.heat-scanner-view');
-  const video=view.querySelector('video');
-  const status=$('#heat-scanner-status');
-  const start=$('#start-heat-camera');
-  const cool=$('#initiate-cooling');
-  const simulate=$('#demo-heat-signature');
-  let detectedChip=false;
-
-  function updateDetection(message,isChip=false){
-    detectedChip=isChip;
-    if(cool)cool.hidden=!isChip||cooling.phase!=='locate';
-    if(simulate)simulate.hidden=isChip||cooling.phase!=='locate';
-    status.textContent=message;
+    <div class="heat-scanner-label"><span>Howell Sneak</span><span class="heat-scanner-prototype">Heat Visor</span></div>
+    </div><p class="fine" id="heat-scanner-status" role="status"></p>
+    ${active?`<div class="row"><button id="initiate-cooling" class="mission-action" hidden>Cool chip</button>
+      <button id="scanner-next" class="mission-action" hidden>${nextCoolingLabel(s)}</button>
+      ${state.mode==='demo'?'<button id="demo-heat-signature" class="mission-action">Simulate marker scan</button>':''}</div>
+      ${state.mode==='field'?'<details id="heat-code-fallback"><summary>Enter a printed marker code</summary><form id="heat-code-form"><label for="heat-code">Marker code or link</label><input required id="heat-code" autocomplete="off"><button class="mission-action">Scan marker</button></form></details>':''}`:''}
+    <button id="start-heat-camera" class="quiet" type="button">Start camera</button>`);
+  const preview=modalBody.querySelector('.heat-scanner-view');
+  const video=preview.querySelector('video'), tag=preview.querySelector('.heat-chip-tag');
+  const status=$('#heat-scanner-status'), start=$('#start-heat-camera');
+  const cool=$('#initiate-cooling'), simulate=$('#demo-heat-signature');
+  const next=$('#scanner-next'), temperature=$('#heat-chip-temperature');
+  const liveText=active?'Aim at the QR code on the Quantum AI chip.':'Camera preview';
+  let marker=null, updateOnClose=false;
+  function placeTag(){
+    if(!marker || !video.videoWidth){
+      tag.style.removeProperty('--tag-x');
+      tag.style.removeProperty('--tag-y');
+      return;
+    }
+    const scale=Math.max(preview.clientWidth/video.videoWidth,preview.clientHeight/video.videoHeight);
+    const x=(marker.x-video.videoWidth/2)*scale+preview.clientWidth/2;
+    const y=(marker.y-video.videoHeight/2)*scale+preview.clientHeight/2;
+    tag.style.setProperty('--tag-x',`clamp(5rem, ${x}px, calc(100% - 5rem))`);
+    tag.style.setProperty('--tag-y',`clamp(4rem, ${y}px, calc(100% - 4rem))`);
   }
-
-  if(simulate)simulate.onclick=()=>{
-    stopHeatScanner?.();
-    start.hidden=true;
-    updateDetection('Mega AI Chip 01 detected · 200°F',true);
-    cool.focus();
-  };
+  function update(message){
+    const cooled=cooling?.phase==='cooled';
+    tag.hidden=!detected;
+    tag.classList.toggle('cooled',cooled);
+    temperature.textContent=cooled?'80°F':'200°F';
+    if(cool)cool.hidden=!detected||cooled;
+    if(next)next.hidden=!cooled;
+    if(simulate)simulate.hidden=detected;
+    const fallback=$('#heat-code-fallback');
+    if(fallback)fallback.hidden=detected;
+    placeTag();
+    const text=message||(cooled?'Cooling complete · 80°F':detected?`Mega AI Chip ${s.chipNumber} detected · 200°F`:liveText);
+    if(status.textContent!==text)status.textContent=text;
+  }
+  function detect(raw,center=null){
+    if(!active||!modal.open||stage()!==s||state.cooling!==cooling)return;
+    if(markerToken(raw)!==s.token){if(!detected)update('This QR code does not match this checkpoint.');return;}
+    marker=center;
+    if(!detected){
+      detected=true;
+      cooling.phase='detected';
+      updateOnClose=true;
+      save();
+      announceSteve();
+    }
+    update();
+  }
+  if(simulate)simulate.onclick=()=>{detect(s.token);cool.focus();};
+  on('#heat-code-form','submit',event=>{event.preventDefault();detect($('#heat-code').value);if(detected)cool.focus();});
   if(cool)cool.onclick=()=>{
-    if(!modal.open||!detectedChip||cooling.phase!=='locate')return;
+    if(!detected||cooling.phase!=='detected'||state.cooling!==cooling)return;
     cooling.phase='cooled';
+    updateOnClose=true;
     save();
-    updateDetection('Mega AI Chip 01 detected · 80°F',true);
-    $('#heat-cooling-complete').hidden=false;
-    $('#heat-cooling-continue').focus();
-    modal.addEventListener('close',()=>{
-      const challenge=$('#challenge');
-      if(challenge&&state?.cooling===cooling)renderCoolingChallenge(challenge,true);
-    },{once:true});
+    update();
+    announceSteve();
+    if(s.passphraseFragment&&s.type!=='nodes')announceJournal(s);
+    next.focus();
   };
-  on('#heat-cooling-continue','click',()=>{
-    if(cooling.phase!=='cooled')return;
+  if(next)next.onclick=()=>{
+    if(state.cooling!==cooling||cooling.phase!=='cooled')return;
+    updateOnClose=false;
     modal.close();
     tab='mission';
-    complete();
-  });
+    advanceAfterCooling(s);
+  };
+  modal.addEventListener('close',()=>{
+    const chat=$('#mission-message');
+    if(updateOnClose&&stage()===s&&state.cooling===cooling&&tab==='mission'&&chat?.dataset.phase!==cooling.phase)renderMission();
+  },{once:true});
 
   async function startCamera(){
     if(!navigator.mediaDevices?.getUserMedia){
-      status.textContent=window.isSecureContext
-        ? 'Preview only. This browser does not provide camera access.'
-        : 'Preview only. Open the HTTPS site to use the camera.';
-      start.hidden=true;
+      update('Camera access requires HTTPS and a supported browser. You can enter the printed marker code.');
       return;
     }
-
-    let stream;
     const tracking=new AbortController();
-    const stop=(message='Camera paused. Tap Start camera to resume.')=>{
+    let stream, scanTimer;
+    const stop=()=>{
       if(stopHeatScanner!==stop)return;
       stopHeatScanner=null;
       tracking.abort();
+      clearTimeout(scanTimer);
       stream?.getTracks().forEach(track=>track.stop());
       video.srcObject=null;
-      view.classList.remove('live');
+      preview.classList.remove('live');
       start.hidden=false;
-      updateDetection(message);
+      marker=null;
+      update();
     };
     stopHeatScanner=stop;
     start.hidden=true;
-    status.textContent='Waiting for camera access…';
-
+    update('Waiting for camera access…');
     try{
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-      if(stopHeatScanner!==stop||!modal.open){
-        stream.getTracks().forEach(track=>track.stop());
-        return;
-      }
-      stream.getVideoTracks()[0].addEventListener('ended',()=>stop('Camera disconnected. Tap Start camera to try again.'),{once:true});
+      if(tracking.signal.aborted||!modal.open){stream.getTracks().forEach(track=>track.stop());return;}
+      stream.getVideoTracks()[0]?.addEventListener('ended',stop,{once:true});
       video.srcObject=stream;
       await video.play();
-      if(stopHeatScanner!==stop||!modal.open)return;
-      view.classList.add('live');
-      const liveMessage=()=>cooling?.phase==='locate'?'Camera live · Look for Mega AI Chip 01.':'Camera live';
-      updateDetection(liveMessage());
-      const updateTracking=(message,isChip)=>{
-        if(tracking.signal.aborted)return;
-        updateDetection(message===null?'Camera live · Image tracking unavailable.':message||liveMessage(),isChip);
+      if(tracking.signal.aborted||!modal.open)return;
+      preview.classList.add('live');
+      update();
+      if(!active){
+        if(hunt.id==='howell')import('./lib/heat-ar/hologram.js')
+          .then(({startHeatTracking})=>startHeatTracking(video,preview,tracking.signal,{chipState:()=> 'locked',onTracking:message=>{if(!tracking.signal.aborted)update(message);}}))
+          .catch(()=>{if(!tracking.signal.aborted)update();});
+        return;
+      }
+      // jsQR 1.4.0 is bundled locally so the camera scanner also works in browsers without BarcodeDetector.
+      await import('./lib/qr/jsQR.js');
+      if(tracking.signal.aborted)return;
+      const frame=document.createElement('canvas'), context=frame.getContext('2d',{willReadFrequently:true});
+      const scan=()=>{
+        if(tracking.signal.aborted||!modal.open)return;
+        if(video.readyState>=2&&video.videoWidth){
+          const scale=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
+          const width=Math.round(video.videoWidth*scale), height=Math.round(video.videoHeight*scale);
+          if(frame.width!==width||frame.height!==height){frame.width=width;frame.height=height;}
+          context.drawImage(video,0,0,width,height);
+          const qr=globalThis.jsQR(context.getImageData(0,0,width,height).data,width,height,{inversionAttempts:'dontInvert'});
+          if(qr){
+            const {topLeftCorner:a,bottomRightCorner:b}=qr.location;
+            detect(qr.data,{x:(a.x+b.x)/(2*scale),y:(a.y+b.y)/(2*scale)});
+          }
+        }
+        scanTimer=setTimeout(scan,180);
       };
-      import('./lib/heat-ar/hologram.js')
-        .then(({startHeatTracking})=>startHeatTracking(video,view,tracking.signal,{chipState,onTracking:updateTracking}))
-        .catch(()=>updateTracking(null));
-    }catch(error){
-      stop(error.name==='NotAllowedError'
-        ? 'Preview only. Allow camera access in your browser, then try again.'
-        : 'Preview only. The camera could not start.');
+      scan();
+    }catch{
+      if(tracking.signal.aborted)return;
+      stop();
+      update('Camera or QR scanning could not start. Try again or enter the printed marker code.');
     }
   }
-
-  start.addEventListener('click',startCamera);
-  if(demoScan)status.textContent='Simulate the heat signature or start your camera to find the marker.';
-  else startCamera();
+  start.onclick=startCamera;
+  on('#scanner-steve-banner','click',openSteveMessage);
+  on('#scanner-journal-banner','click',openJournalAlert);
+  update(active&&state.mode==='demo'&&!detected?'Simulate the scan, or use your camera with a printed marker.':undefined);
+  updateSteveAlert();
+  updateJournalAlert();
+  if(state.mode==='field'&&!detected)startCamera();
 }
 async function decodeBlob(blob){
   const generation=uiGeneration,output=$('#decoded');if(output)output.textContent='Analyzing signal…';
@@ -1190,24 +1333,32 @@ async function startRecording(){
 }
 async function renderJournal(){
   const generation=uiGeneration;
-  const briefing=hunt.briefing;
-  const briefingPanel=briefing?`<section class="panel narrow"><details id="commander-briefing">
-    <summary>${esc(briefing.title)}</summary>
-    ${briefing.paragraphs.map(paragraph=>`<p>${esc(paragraph)}</p>`).join('')}
-  </details></section>`:'';
-  const fragments=hunt.stages.filter(item=>item.passphraseFragment);
-  const earned=fragments.filter(item=>state.completed.includes(item.id));
-  const purposeRevealed=state.completed.includes('reveal');
-  const fragmentPanel=fragments.length?`<section id="passphrase-fragments" class="panel narrow">
-    <h2>${purposeRevealed?'Shutdown passphrase':'Rogue transmission fragments'}</h2>
-    <p>${earned.length} of ${fragments.length} fragments recovered. Collect them at the checkpoints below${purposeRevealed?' and read them in order':''}.</p>
-    <ol class="fragment-list">${fragments.map(item=>`<li><strong>${esc(item.mapLabel?.split(' · ')[0]??item.title)}</strong>
-      ${state.completed.includes(item.id)?`<code>${esc(item.passphraseFragment)}</code>`:'<span class="fine">Complete this checkpoint to recover its fragment.</span>'}</li>`).join('')}</ol>
-    ${purposeRevealed&&earned.length===fragments.length?`<p>Assembled passphrase</p><pre id="assembled-passphrase">${esc(earned.map(item=>item.passphraseFragment).join(' '))}</pre>`:''}
-    ${stage()?.id==='countermeasure'?'<button id="return-from-journal" class="mission-action">Return to shutdown mission</button>':''}
-  </section>`:'';
-  $('#view').innerHTML=`${briefingPanel}${fragmentPanel}<section class="panel narrow"><h2>Your discoveries</h2>${state.completed.length?state.completed.map(id=>{const s=hunt.stages.find(s=>s.id===id);return `<article class="journal-entry"><span class="badge">${esc(s.artifact||'Checkpoint complete')}</span><h3 style="margin-top:12px">${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`;}).join(''):'<p>Your first discovery is waiting. Complete a checkpoint to begin your journal.</p>'}</section><section class="panel narrow"><h3>Field notes</h3>${state.notes.map(n=>`<p>${esc(n.text)}<br><small>${new Date(n.at).toLocaleString()}</small></p>`).join('')}<form id="note-form"><label for="note">Add a note</label><textarea id="note" maxlength="3000" required></textarea><button style="margin-top:12px">Save note</button></form><label for="photo">Add a local photo (up to 8 MB)</label><input id="photo" type="file" accept="image/*"><p class="fine">Photos are journal memories, not checkpoint triggers. Export photos individually before clearing browser data.</p><div id="photos"></div></section>`;
-  on('#return-from-journal','click',()=>openAdventureTool('mission','#challenge'));
+  const howell=hunt.id==='howell';
+  const entries=journalEntries();
+  const fragments=howell?hunt.stages.filter(s=>s.passphraseFragment):[];
+  const entryMarkup=(s,label)=>`<details id="journal-entry-${s.id}" class="journal-entry" data-journal-entry="${s.id}">
+    <summary><span class="journal-unread-dot" ${state.journalRead?.includes(s.id)?'hidden':''} role="img" aria-label="Unread"></span>${esc(label)}</summary>
+    ${s.passphraseFragment?`<p><code>${esc(s.passphraseFragment)}</code></p>`:`<span class="badge">${esc(s.artifact)}</span><p>${esc(state.mode==='demo'?s.demoText:s.text)}</p>`}
+    </details>`;
+  const briefing=howell?`<details class="panel narrow"><summary>${esc(hunt.story.briefing.title)}</summary>${commanderBriefing()}</details>`:'';
+  const fragmentPanel=howell?`<section id="journal-fragments" class="panel narrow"><h2>Transmission fragments</h2>
+    <p>Read the recovered pieces in order.</p>
+    ${fragments.map((s,i)=>entries.includes(s)?entryMarkup(s,`Fragment ${i+1} of ${fragments.length} · ${s.short}`):
+      `<p class="fine">Fragment ${i+1} of ${fragments.length} · Awaiting recovery</p>`).join('')}
+    ${state.cooling?.phase==='override'?'<button id="return-from-journal" class="quiet">Return to shutdown prompt</button>':''}
+    </section>`:'';
+  const discoveries=howell?entries.filter(s=>!s.passphraseFragment).slice().reverse().map(s=>entryMarkup(s,s.title)).join(''):
+    hunt.stages.filter(s=>state.completed.includes(s.id)).map(s=>`<article class="journal-entry"><span class="badge">${esc(s.artifact)}</span><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`).join('');
+  $('#view').innerHTML=`${briefing}${fragmentPanel}<section class="panel narrow"><h2>Your discoveries</h2>${discoveries||'<p>Your first discovery is waiting. Complete a checkpoint to begin your journal.</p>'}</section><section class="panel narrow"><h3>Field notes</h3>${state.notes.map(n=>`<p>${esc(n.text)}<br><small>${new Date(n.at).toLocaleString()}</small></p>`).join('')}<form id="note-form"><label for="note">Add a note</label><textarea id="note" maxlength="3000" required></textarea><button style="margin-top:12px">Save note</button></form><label for="photo">Add a local photo (up to 8 MB)</label><input id="photo" type="file" accept="image/*"><p class="fine">Photos are journal memories, not checkpoint triggers. Export photos individually before clearing browser data.</p><div id="photos"></div></section>`;
+  for(const entry of document.querySelectorAll('[data-journal-entry]'))entry.addEventListener('toggle',()=>{
+    const id=entry.dataset.journalEntry;
+    if(generation!==uiGeneration||!entry.open||state.journalRead?.includes(id))return;
+    (state.journalRead??=[]).push(id);
+    entry.querySelector('.journal-unread-dot').hidden=true;
+    save();
+    updateJournalAlert();
+  });
+  on('#return-from-journal','click',()=>openAdventureTool('mission','#shutdown-form'));
   on('#note-form','submit',e=>{e.preventDefault();if(state.notes.length>=200){notify('This journal already has 200 notes.');return;}const text=$('#note').value.trim();if(!text)return;state.notes.push({text,at:Date.now()});save();renderGame();});
   on('#photo','change',safeRun(async e=>{const file=e.target.files[0];if(file){await addPhoto(stateKey(),file);renderGame();}}));
   try{const photos=await photosFor(stateKey());if(generation!==uiGeneration)return;$('#photos').innerHTML=photos.map(p=>{const url=URL.createObjectURL(p.blob);resources.push(url);return `<div class="journal-entry"><img class="note-photo" src="${url}" alt="Field journal photo"><div class="row"><a href="${url}" download="field-photo.jpg">Download photo</a><button class="text-button" data-delete-photo="${p.id}">Delete photo</button></div></div>`;}).join('');document.querySelectorAll('[data-delete-photo]').forEach(b=>b.onclick=safeRun(async()=>{await deletePhoto(b.dataset.deletePhoto);renderGame();}));}catch{if(generation===uiGeneration)$('#photos').textContent='Photo storage is unavailable in this browser. Text notes still work.';}
@@ -1249,7 +1400,12 @@ function showTransfer(){
     const owner=hunts.find(h=>h.id===restored.hunt);
     review.innerHTML=`<p>Restore <strong>${esc(owner.title)}</strong> (${restored.mode}) with ${restored.completed.length} completed checkpoints? ${shortCode?'This replaces its gameplay progress and keeps its local text notes.':'This replaces its gameplay progress and text notes.'}</p><button id="confirm-restore">Replace save &amp; restore</button>`;
     on('#confirm-restore','click',()=>{
-      if(shortCode)restored.notes=load(owner,restored.mode).notes;
+      if(shortCode){
+        const local=load(owner,restored.mode);
+        restored.notes=local.notes;
+        if(local.journalRead)restored.journalRead=earnedJournalEntries(restored,owner.stages)
+          .filter(entry=>local.journalRead.includes(entry.id)).map(entry=>entry.id);
+      }
       replaceProgress(owner,restored);
       if(state.mode==='field'&&settingsProblems(settings,hunt.id).length)notify('This device still needs the field route settings. Ask the organizer to load them before continuing.');
     });
@@ -1306,20 +1462,20 @@ function renderOrganizer(){
   showModal(`<h2>Organizer’s desk</h2><p class="fine">Controls change this device only. Download settings and include them in your deployment to configure every player’s device.</p><div class="row"><button id="setup" class="quiet">Setup & readiness</button><button id="markers" class="quiet">Printable marker links</button><button id="encoder" class="quiet">Audio encoder</button></div>${hunt?`<h3 style="margin-top:25px">${esc(hunt.title)} · ${state.mode}</h3><p>Manual controls are for route problems and supervised testing.</p><div class="row"><button id="skip" class="quiet" ${!stage()?'disabled':''}>Complete current checkpoint</button><button id="untimed" class="quiet">${untimed?'Enable':'Disable'} sensor timer</button><button id="reset" class="danger">Reset this adventure save</button></div><label for="jump">Jump to checkpoint (changes saved progress)</label><select id="jump">${hunt.stages.map((s,i)=>`<option value="${i}" ${i===state.completed.length?'selected':''}>${i+1}. ${esc(s.title)}</option>`).join('')}</select><button id="jump-go" class="quiet" style="margin:10px">Jump</button>`:'<p>Open an adventure to access checkpoint overrides and reset controls.</p>'}<p><button id="lock" class="text-button">Lock organizer tools</button></p>`);
   on('#setup','click',renderSetup);on('#markers','click',renderMarkers);on('#encoder','click',renderEncoder);
   on('#skip','click',()=>{modal.close();complete();});on('#untimed','click',()=>{untimed=!untimed;notify(untimed?'Sensor timer disabled for this session.':'Sensor timer enabled.');modal.close();renderGame();});
-  on('#jump-go','click',()=>{const index=Number($('#jump').value);state.completed=hunt.stages.slice(0,index).map(s=>s.id);delete state.cooling;delete state.scanComplete;state.timer=null;demoArrived=false;save();modal.close();renderGame();});
+  on('#jump-go','click',()=>{const index=Number($('#jump').value);state.completed=hunt.stages.slice(0,index).map(s=>s.id);delete state.cooling;riddleReplies=null;state.timer=null;demoArrived=false;save();modal.close();renderGame();});
   on('#reset','click',()=>showResetConfirmation(hunt,state.mode,renderOrganizer));on('#lock','click',()=>{organizerOpen=false;modal.close();});
 }
 function renderSetup(){
-  showModal(`<h2>Setup & readiness</h2><p><a class="setup-builder-link" href="setup.html">Open guided setup &amp; clickable map →</a></p><p class="fine">Place pins and answer questions without editing JSON. Download your configuration to attach in chat.</p>${hunts.map(h=>{const problems=settingsProblems(settings,h.id);return `<h3>${esc(h.title)}</h3>${problems.length?`<ul>${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:'<p>✓ Required fields are filled. Walk the route and verify permissions before inviting players.</p>'}`;}).join('')}<details><summary>How to fill the settings</summary><p>Replace each null location with {"lat": 28.12345, "lng": -81.12345} using your actual approved point. Set fenceAnswer and fizzAnswer to one of their existing color options. Supply all five pirate questions, options, and matching answers. The original pirate coordinates were not included in your summaries.</p><p>Download the result as content/hunt-settings.json for deployment. A local browser save is only for testing this device.</p></details><label for="settings-json">Hunt settings JSON</label><textarea id="settings-json" rows="15" spellcheck="false"></textarea><div class="row" style="margin-top:12px"><button id="save-settings">Save on this device</button><button id="download-settings" class="quiet">Download settings</button><button id="clear-settings" class="quiet">Use deployed settings</button></div><p id="settings-result" role="status"></p>`);
+  showModal(`<h2>Setup & readiness</h2><p><a class="setup-builder-link" href="setup.html">Open guided setup &amp; clickable map →</a></p><p class="fine">Place pins and answer questions without editing JSON. Download your configuration to attach in chat.</p>${hunts.map(h=>{const problems=settingsProblems(settings,h.id);return `<h3>${esc(h.title)}</h3>${problems.length?`<ul>${problems.map(p=>`<li>${esc(p)}</li>`).join('')}</ul>`:'<p>✓ Required fields are filled. Walk the route and verify permissions before inviting players.</p>'}`;}).join('')}<details><summary>How to fill the settings</summary><p>Replace each null location with {"lat": 28.12345, "lng": -81.12345} using your actual approved point. For Howell, supply each location riddle and accepted answer, the missing tools, and the prize reveal. For the pirate hunt, supply all five questions, options, and matching answers.</p><p>Download the result as content/hunt-settings.json for deployment. A local browser save is only for testing this device.</p></details><label for="settings-json">Hunt settings JSON</label><textarea id="settings-json" rows="15" spellcheck="false"></textarea><div class="row" style="margin-top:12px"><button id="save-settings">Save on this device</button><button id="download-settings" class="quiet">Download settings</button><button id="clear-settings" class="quiet">Use deployed settings</button></div><p id="settings-result" role="status"></p>`);
   $('#settings-json').value=JSON.stringify(settings,null,2);
-  const parse=()=>{const value=JSON.parse($('#settings-json').value);if(!/^\d{4}$/.test(String(value.organizerPin)))throw Error('Organizer PIN must contain four digits.');if(!value.howell||!value.pirate||!Array.isArray(value.pirate.clues)||value.pirate.clues.length!==5||value.pirate.clues.some(c=>!Array.isArray(c.options)))throw Error('Keep both adventure sections and five pirate clue objects with options arrays.');createHunts(source,value);return value;};
+  const parse=()=>parseSetupConfig($('#settings-json').value);
   on('#save-settings','click',safeRun(()=>{const value=parse();localStorage.setItem('hidden-trails:settings',JSON.stringify(value));settings=value;hunts=createHunts(source,settings);if(hunt)hunt=hunts.find(h=>h.id===hunt.id);$('#settings-result').textContent='Saved on this device. Reopen Setup to refresh the readiness list. Download and deploy this file to share it with players.';if(hunt)renderGame();else renderHome();}));
   on('#download-settings','click',safeRun(()=>download('hunt-settings.json',JSON.stringify(parse(),null,2))));
-  on('#clear-settings','click',safeRun(async()=>{const response=await fetch('content/hunt-settings.json',{cache:'reload'});if(!response.ok)throw Error('Could not reload deployed settings.');const deployed=await response.json();const next=createHunts(source,deployed);localStorage.removeItem('hidden-trails:settings');settings=deployed;hunts=next;if(hunt)hunt=hunts.find(h=>h.id===hunt.id);renderSetup();if(hunt)renderGame();else renderHome();}));
+  on('#clear-settings','click',safeRun(async()=>{const response=await fetch('content/hunt-settings.json',{cache:'reload'});if(!response.ok)throw Error('Could not reload deployed settings.');const deployed=parseSetupConfig(await response.text());const next=createHunts(source,deployed);localStorage.removeItem('hidden-trails:settings');settings=deployed;hunts=next;if(hunt)hunt=hunts.find(h=>h.id===hunt.id);renderSetup();if(hunt)renderGame();else renderHome();}));
 }
 function renderMarkers(){
   const base=new URL('./',location.href);base.hash='';base.search='';
-  showModal(`<h2>Access markers</h2><p>Encode these exact URLs into QR codes or NFC tags. Print the plain code under each QR as a fallback. Both paths use the same unlock route.</p>${hunts.map(h=>`<h3>${esc(h.title)}</h3>${h.stages.filter(s=>s.token).map(s=>`<p><strong>${esc(s.title)}</strong><br><code>${esc(s.token)}</code><br><a class="code" href="${esc(base.href+'#/unlock/'+s.token)}">${esc(base.href+'#/unlock/'+s.token)}</a></p>`).join('')}`).join('')}<p class="fine">Generate final QR labels from the deployed HTTPS address, not localhost. Sensor captures use GPS and do not require QR labels in this version.</p>`);
+  showModal(`<h2>Access markers</h2><p><a href="assets/quantum-chip-qr-sheet.svg" target="_blank" rel="noopener">Print the Nosy T, Lake Mystery, and GATOR QR labels ↗</a></p><p>For the other stops, encode each URL into a QR label and mount it on its matching Quantum AI chip. Print the plain code under each QR as a fallback. The pirate treasure marker also supports NFC.</p>${hunts.map(h=>`<h3>${esc(h.title)}</h3>${h.stages.filter(s=>s.token).map(s=>`<p><strong>${esc(s.title)}</strong><br><code>${esc(s.token)}</code><br><a class="code" href="${esc(base.href+'#/unlock/'+s.token)}">${esc(base.href+'#/unlock/'+s.token)}</a></p>`).join('')}`).join('')}<p class="fine">Generate the QR labels using your deployed HTTPS address. Alpha, Bravo, and Charlie use GPS for activation.</p>`);
 }
 function renderEncoder(){
   showModal('<h2>CipherWave encoder</h2><p>Creates an audible signal with an opening synchronization tone, repeated characters, and a checksum. This is a game cipher, not encryption.</p><label for="message">Message (printable ASCII, up to 120 characters)</label><textarea id="message" maxlength="120"></textarea><div class="row" style="margin-top:12px"><button id="encode-download">Download WAV</button><button id="encode-preview" class="quiet">Play preview</button></div><p class="fine">Start at a comfortable volume. Allow a second of recording before playback and capture the complete signal. Very long messages may exceed the 60-second microphone recording limit; use a file upload.</p>');$('#message').value=settings.howell.shutdownPhrase;

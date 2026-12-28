@@ -1,51 +1,30 @@
-# Information needed for your real-world hunts
+# Treasure hunt setup checklist
 
-Send the following in chat, or use it to fill content/hunt-settings.json. One adventure can be configured before the other. Decimal coordinates from a dropped map pin are ideal; all example points must be replaced with approved real locations.
+Fill in open game details in [Guided setup](setup.html) or [hunt-settings.json](content/hunt-settings.json). Guided setup lists missing fields as you update the draft.
 
-## Operation Howell Creek
+## Operation STEVE
 
-| Spot | Information needed |
-| --- | --- |
-| SNAVE Estates | Badge handout and briefing at 28.686478, -81.244408 |
-| Nosy T Security Center | Coordinates and actual fence color: Black, White, Brown, or Green |
-| Lake Mystery | Observation point at 28.686793, -81.243555. Confirm vial placement among the old equipment props. |
-| Pool staging point | Coordinates for a safe starting area |
-| Sensor Alpha | Coordinates for its safe capture position |
-| Sensor Bravo | Coordinates for its safe capture position |
-| Sensor Charlie | Coordinates for its safe capture position |
-| Pool control switch | Placement for the freestanding prop and its hidden confirmation clue |
-| The Enzone / treasure | Coordinates and where the final marker/treasure will be placed |
-| Audio signal | Speaker placement, or a decision to use WAV upload only |
+At each stop, agents solve STEVE’s riddle, check in on their phone, scan the hidden Quantum AI chip, and cool it. At the pool, agents cool the staging chip, complete the existing timed Alpha/Bravo/Charlie sweep, and then cool the Pool Control Cell chip. The final transmission gives the prize’s hiding spot at The Enzone.
 
-### Agent badges
+The Journal receives passphrase pieces at Nosy T, after the sensor sweep, and at the Pool Control Cell. Agents can assemble the phrase from the Journal or decode the Agency signal with CipherWave to stop STEVE’s override before going to The Enzone.
 
-- [ ] Confirm each player's agent name and make one badge per player with an embedded NFC tag.
-- [ ] Program each tag with a personalized link to the deployed game. When an agent taps their badge, the site should open the mission start and read their agent name aloud.
-- [ ] Test each badge on the phones the players will use. Verify that the correct name is spoken and the game opens at the start.
+| Stop | Open details | Tool or ability |
+| --- | --- | --- |
+| SNAVE Estates briefing | [Location riddle and accepted answer] · [Chip hiding spot] | Heat Scanner, activated at check-in so players can scan the first chip |
+| Nosy T Security Center | [Location riddle and accepted answer] · [Chip hiding spot] | Field Map |
+| Lake Mystery | [Location riddle and accepted answer] · [Chip hiding spot] | [Tool or ability] |
+| GATOR Station | Pin set to 28.686549, -81.237592 · [Location riddle and accepted answer] · [Chip hiding spot] | [Tool or ability] |
+| Pool Data Center | [Location riddle and accepted answer] · [Chip hiding spot] | Sensor Map, available for the sweep once the chip is cool |
+| Pool Control Cell | [Location riddle and accepted answer] · [Chip hiding spot] | Underground Map |
+| The Enzone | [Location riddle and accepted answer] · [Chip hiding spot] · [Prize and its hiding spot] | [Tool or ability] |
 
-### Lake Mystery vial
-
-- [ ] Fill a small, leakproof plastic vial with white vinegar. Make one per team and apply the **Acidic Quantum Fluid** label from the transmission script. The label identifies the fluid and explains that it can damage the datacenter's quantum controller and shut down the system.
-- [ ] Stage the sealed vial among old equipment props at the marked Lake Mystery observation point. Verify that agents can spot and retrieve it from the path.
-
-### Pre-pool cooling station markers
-
-- [ ] Provide a distinct AR marker image for Nosy T Security Center.
-- [ ] Provide a distinct AR marker image for Lake Mystery.
-
-### Pool control switch
-
-- [ ] Build a freestanding switch for the agents to disable after STEVE's reveal. Place it at the pool checkpoint away from the water and pool equipment.
-- [ ] Test that the vinegar carried from Lake Mystery produces a clear color reveal when poured into the switch's open cup of baking soda and food coloring. Set the switch in a spill tray.
-- [ ] Set the game's confirmation question and answer to match what the prop reveals. The current color choices are Blue, Green, Purple, and Red, with Blue configured.
-- [ ] Test that the clue stays hidden until the agents disable the switch, is easy to read outdoors, and can be reset for the next team.
-
-Also confirm:
-
-- Keep **180 seconds** for the sensor sweep? It can be set from 30 to 900 seconds.
-- Start with **35 meters** for arrival and **18 meters** for sensor capture? Tune after testing.
-- Keep shutdown phrase **TRUST YOUR TEAM**? The three journal fragments automatically follow the configured phrase.
-- Keep organizer PIN **1980**? Change it locally if desired. It is a convenience PIN, not secure authentication.
+- [ ] Print one Quantum AI chip prop per mission stop. Choose the printable design or supply the model file.
+- [ ] Print the [three ready-to-use Heat Scanner QR codes](assets/quantum-chip-qr-sheet.svg) for Nosy T, Lake Mystery, and GATOR. Mount each label on its matching chip and keep the white border around the code.
+- [ ] Make labels for SNAVE, Pool Data Center, Pool Control Cell, and The Enzone using **Organizer access → Printable marker links** on the deployed site. Include the plain marker codes under the QR labels for manual entry.
+- [ ] Mount each QR on its matching chip. Walk the route and try each physical QR in the Heat Scanner on the phones players will use.
+- [ ] Walk-test the configured pins for SNAVE, Nosy T, Lake Mystery, GATOR, the pool, Alpha/Bravo/Charlie, the Pool Control Cell, and The Enzone.
+- [ ] Walk-test the 10-yard check-in radius and the 180-second pool sweep. Place pool props and sensor stops on approved paths away from water and equipment.
+- [ ] Supply the final text for STEVE’s riddles and prize reveal. The game can read clues aloud using the device voice.
 
 ## Captain Barnacle Beard
 
@@ -72,7 +51,6 @@ Also supply the final treasure coordinates, marker placement, and confirmation t
 - Which phone/browser will you use for the outdoor test?
 - QR labels, NFC tags, or both?
 - Physical treasure box, organizer handoff, or another reward?
-- Separate speaker/playback phone for the audio clue, or file upload only?
 
 This version saves independently on each device. Progress codes transfer a team’s save; they do not synchronize multiple phones.
 
@@ -88,18 +66,9 @@ Player ages / group size / shared or independent phones:
 Target duration / accessibility needs:
 
 HOWELL
-SNAVE Estates badge handout spot / agent names:
-Security coordinates / fence color:
-Lake Mystery coordinates / vial placement:
-Pool start coordinates:
-Alpha coordinates:
-Bravo coordinates:
-Charlie coordinates:
-Pool control switch coordinates / effect / confirmation answer:
-Treasure coordinates / final marker placement:
-Timer (default 180 sec):
-Shutdown phrase (default TRUST YOUR TEAM):
-Audio playback plan:
+For each of the seven stops, give the riddle, accepted answer, and chip hiding spot.
+Lake Mystery / GATOR / The Enzone tools:
+The Enzone prize and hiding spot:
 
 PIRATE
 Stop 1 coordinates / question / choices / answer:

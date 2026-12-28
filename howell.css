@@ -208,3 +208,270 @@ html[data-adventure="howell"] .map.underground-map {background:#14242c;}
   html[data-adventure="howell"] .tabs button {padding-inline:9px;}
   .howell-game-mode {font-size:.69rem;}
 }
+.steve-chat {
+  --chat-edge: color-mix(in oklch, #3f8765, #a34756 var(--steve-heat));
+  --chat-ink: color-mix(in oklch, #e3fff0, #ffeff0 var(--steve-heat));
+  --chat-muted: color-mix(in oklch, #9ad0b5, #f6bbc1 var(--steve-heat));
+  --chat-glow: color-mix(in oklch, #90fcb3, #ff7580 var(--steve-heat));
+  --chat-shadow: color-mix(in oklch, #2cff9b16, #ff4e6726 var(--steve-heat));
+  --chat-scanline: color-mix(in oklch, #a2f4c806, #ffb2b50a var(--steve-heat));
+  --chat-backdrop: color-mix(in oklch, #071817, #25090f var(--steve-heat));
+  --chat-highlight: color-mix(in oklch, #164134, #661725 var(--steve-heat));
+  --chat-bubble: color-mix(in oklch, #0e3026, #42101d var(--steve-heat));
+  --chat-player: color-mix(in oklch, #244b3a, #5b202c var(--steve-heat));
+  --chat-player-edge: color-mix(in oklch, #719b82, #ad6470 var(--steve-heat));
+  --chat-button: color-mix(in oklch, #9ee9ba, #ffb1b9 var(--steve-heat));
+  margin: 14px 0 22px;
+  padding: clamp(12px, 3vw, 22px);
+  border: 1px solid var(--chat-edge);
+  border-radius: 16px 3px 16px 3px;
+  color: var(--chat-ink);
+  background: repeating-linear-gradient(0deg, var(--chat-scanline) 0 1px, transparent 1px 5px),
+    radial-gradient(ellipse at 17% 0%, var(--chat-highlight), var(--chat-backdrop) 60%);
+  box-shadow: inset 0 0 28px var(--chat-shadow), 0 8px 24px #061c1c34;
+}
+.steve-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--chat-edge);
+}
+.steve-channel-icon {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+#steve-profile { position: relative; min-width: 0; }
+#steve-full-name {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  max-width: min(17rem, calc(100vw - 110px));
+  padding: 9px 12px;
+  border: 1px solid var(--chat-edge);
+  border-radius: 8px;
+  background: var(--chat-backdrop);
+  color: var(--chat-ink);
+  box-shadow: 0 5px 15px #0006;
+  font: 600 .85rem/1.4 system-ui, sans-serif;
+}
+.steve-chat-head p, .chat-author, .steve-status {
+  margin: 0;
+  color: var(--chat-muted);
+  font: 700 .72rem ui-monospace, monospace;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+}
+.steve-chat-head h1 { margin: 2px 0 0; font-size: 1.6rem; line-height: 1; color: var(--chat-ink); }
+#steve-chat-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.steve-unread-dot, .journal-unread-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: #ff635d;
+  box-shadow: 0 0 7px #ff635db3;
+  vertical-align: 2px;
+  animation: steve-unread-pulse 850ms ease-in-out 3;
+}
+.steve-unread-dot[hidden], .journal-unread-dot[hidden], #steve-banner[hidden], #journal-banner[hidden] { display: none; }
+@keyframes steve-unread-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .steve-unread-dot, .journal-unread-dot { animation: none; } }
+#game-notifications {
+  position: fixed;
+  z-index: 1550;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+#steve-banner, #journal-banner {
+  pointer-events: auto;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid #538c70;
+  border-radius: 9px;
+  color: #eaffed;
+  background: #102e25;
+  box-shadow: 0 3px 16px #021b16aa;
+}
+#steve-banner::before, #journal-banner::before, #scanner-steve-banner::before, #scanner-journal-banner::before { content: '●'; color: #ff635d; margin-right: 7px; }
+.scanner-alerts:has(button:not([hidden])) { margin-bottom: 12px; }
+.scanner-alerts button { min-height: 44px; }
+#journal-fragments, #shutdown-form, [data-journal-entry] { scroll-margin-top: 60px; }
+[data-journal-entry] .journal-unread-dot { margin: 0 7px 0 3px; }
+[data-journal-entry] code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; }
+.steve-message [data-story-audio] { display: block; height: 36px; max-width: 275px; margin: 8px 0 0; }
+.steve-message:focus-visible, #steve-chat-title:focus-visible { outline: 2px solid var(--chat-glow); outline-offset: 1px; }
+.steve-header-controls { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.steve-status { white-space: nowrap; }
+html[data-adventure="howell"][data-palette] .steve-chat-head button.steve-read-clue {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--chat-edge);
+  border-radius: 8px;
+  background: var(--chat-bubble);
+  color: var(--chat-ink);
+}
+.steve-read-clue:not([data-reading]) .steve-stop-icon,
+.steve-read-clue[data-reading] .steve-speaker-icon { display: none; }
+@media (max-width: 400px) {
+  .steve-chat-head { gap: 8px; }
+  .steve-header-controls { gap: 5px; }
+  .steve-chat-head p, .steve-status { font-size: .65rem; }
+}
+.steve-status::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--chat-glow);
+  box-shadow: 0 0 9px var(--chat-glow);
+}
+.steve-thread {
+  display: grid;
+  gap: 10px;
+  max-height: min(48vh, 480px);
+  overflow-y: auto;
+  scrollbar-color: var(--chat-edge) var(--chat-backdrop);
+  padding: 14px 3px;
+}
+.steve-message {
+  justify-self: start;
+  max-width: 91%;
+  padding: 9px 13px;
+  border: 1px solid var(--chat-edge);
+  border-radius: 2px 12px 12px 12px;
+  background: var(--chat-bubble);
+  overflow-wrap: anywhere;
+}
+.steve-message.player {
+  justify-self: end;
+  border-color: var(--chat-player-edge);
+  border-radius: 12px 2px 12px 12px;
+  background: var(--chat-player);
+}
+.steve-message p { margin: 4px 0 0; line-height: 1.47; white-space: pre-line; }
+.steve-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--chat-edge);
+}
+.steve-compose label { margin: 0 0 5px; font-size: .82rem; color: var(--chat-muted); }
+html[data-adventure="howell"][data-palette] .steve-compose input { color: var(--chat-ink); background: var(--chat-backdrop); border-color: var(--chat-edge); }
+html[data-adventure="howell"][data-palette] .steve-compose input::placeholder { color: var(--chat-muted); }
+html[data-adventure="howell"][data-palette] .steve-compose button[type="submit"] { color: var(--chat-backdrop); background: var(--chat-button); padding-inline: 15px; }
+html[data-adventure="howell"][data-palette] .steve-chat-tools button.quiet {
+  background: var(--chat-bubble);
+  color: var(--chat-muted);
+  border-color: var(--chat-edge);
+  margin-top: 9px;
+  padding: 5px 10px;
+}
+#arrival-check-in, .steve-compose input, .steve-chat-tools button { min-height: 44px; }
+.mission-phases {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  margin: 0 0 14px;
+  gap: 7px;
+  list-style: none;
+  font-size: .8rem;
+}
+.mission-phases li { padding: 4px 8px; border: 1px solid var(--line); border-radius: 5px; }
+.mission-phases [aria-current="step"] { background: var(--ink); color: white; font-weight: 700; }
+.mission-phases .done::before { content: '✓ '; }
+#current-location { margin-left: auto; line-height: 1.25; }
+#current-location small, #current-location strong { display: block; }
+#current-location small { font-size: .7rem; }
+#current-location strong { font-size: .86rem; }
+html[data-adventure="howell"] .masthead {
+  position: sticky;
+  top: 0;
+  z-index: 1100;
+  min-height: 48px;
+  background: var(--paper);
+}
+html[data-adventure="howell"] :is(.tabs,.steve-message) { scroll-margin-top: 58px; }
+#arrival-check-in {
+  position: fixed;
+  z-index: 1500;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  background: #124d39;
+  color: #fff;
+  border: 1px solid #90c6a8;
+  box-shadow: 0 5px 20px #001a14a1;
+}
+#arrival-check-in[hidden] { display: none; }
+.heat-chip-tag {
+  --chip-edge: #ffada0;
+  --chip-face: #631326c9;
+  --chip-light: #e46f6552;
+  position: absolute;
+  z-index: 2;
+  left: var(--tag-x, 50%);
+  top: var(--tag-y, 50%);
+  transform: translate(-50%, -50%);
+  width: 140px;
+  pointer-events: none;
+  text-align: center;
+  color: #fff3ec;
+  filter: drop-shadow(0 0 8px var(--chip-edge));
+}
+.heat-chip-tag svg { width: 100%; display: block; }
+.heat-chip-tag svg path { stroke: var(--chip-edge); stroke-width: 2; }
+.chip-face { fill: var(--chip-face); }
+.chip-top, .chip-side { fill: var(--chip-light); }
+.chip-hidden-edges { fill: none; opacity: .4; stroke-dasharray: 4 5; }
+.heat-chip-reading {
+  position: absolute;
+  top: 32%;
+  width: 72%;
+  line-height: 1.15;
+  font: 700 .85rem ui-monospace, monospace;
+  text-shadow: 0 1px 4px #000;
+}
+.heat-chip-tag span { display: block; margin: 4px auto; width: fit-content; padding: 2px 5px; background: #260c14d9; border-radius: 3px; font: 700 .9rem ui-monospace, monospace; }
+.heat-chip-tag.cooled { --chip-edge: #8bdfff; --chip-face: #07384bdb; --chip-light: #6fccff60; color: #e6f9ff; }
+.heat-chip-tag.cooled span { background: #072b3bde; }
+@media (max-width: 500px) {
+  html[data-adventure="howell"] .masthead { gap: 8px; }
+  html[data-adventure="howell"] .masthead .brand { gap: 6px; font-size: .69rem; }
+  html[data-adventure="howell"] .masthead #help { padding-inline: 7px; }
+}

@@ -13,17 +13,19 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="masthead"><a href="#/adventures" class="brand"><span class="brand-mark">⌖</span><span>HIDDEN TRAILS<small>EXTRAORDINARY THINGS ARE NEARBY</small></span></a><button id="help" class="quiet">Field guide</button></header>
+  <header class="masthead"><a href="#/adventures" class="brand"><span class="brand-mark">⌖</span><span>HIDDEN TRAILS<small>EXTRAORDINARY THINGS ARE NEARBY</small></span></a><div id="current-location" hidden><small>Current location</small><strong id="current-location-name" aria-live="polite"></strong></div><button id="help" class="quiet">Field guide</button></header>
   <main id="app"><p class="loading">Opening your field journal…</p></main>
   <footer>Made for curious minds & muddy shoes. <button id="organizer" class="text-button">Organizer access</button></footer>
   <div id="notice" role="status" aria-live="polite"></div>
+  <div id="game-notifications" role="status" aria-live="polite">
+    <button id="steve-banner" type="button" hidden>New message from STEVE <span aria-hidden="true">↗</span></button>
+    <button id="journal-banner" type="button" hidden>New code fragment in your Journal <span aria-hidden="true">↗</span></button>
+  </div>
   <dialog id="modal"><div id="modal-body"></div><form method="dialog"><button class="quiet">Close</button></form></dialog>
-  <dialog id="arrival-alert" aria-labelledby="arrival-title">
-    <h2 id="arrival-title"></h2>
-    <p id="arrival-map-unlock" hidden>Underground map unlocked. Open the Map tab to see what’s beneath the pool.</p>
-    <p>Tap anywhere to dismiss.</p>
-    <button type="button" class="mission-action" autofocus>Dismiss</button>
-  </dialog>
+  <button id="arrival-check-in" type="button" hidden disabled>
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+    <span id="arrival-check-in-label"></span>
+  </button>
   <noscript>This game needs JavaScript enabled. Serve it using the included local server or GitHub Pages.</noscript>
 </body>
 </html>

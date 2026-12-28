@@ -14,6 +14,10 @@
         "lat": 28.686793,
         "lng": -81.243555
       },
+      "gator": {
+        "lat": 28.686549,
+        "lng": -81.237592
+      },
       "pool": {
         "lat": 28.6873877,
         "lng": -81.2359384
@@ -39,12 +43,20 @@
         "lng": -81.2423774
       }
     },
-    "fenceAnswer": "White",
-    "fizzAnswer": "Blue",
+    "missions": {
+      "snave": {"riddle": "", "answer": ""},
+      "security": {"riddle": "", "answer": ""},
+      "lake": {"riddle": "", "answer": "", "reward": ""},
+      "gator": {"riddle": "", "answer": "", "reward": ""},
+      "pool": {"riddle": "", "answer": ""},
+      "processor": {"riddle": "", "answer": ""},
+      "treasure": {"riddle": "", "answer": "", "reward": ""}
+    },
+    "prize": "",
     "shutdownPhrase": "MANKIND BEFORE MACHINES",
     "sensorSeconds": 180,
     "captureRadiusMeters": 10,
-    "arrivalRadiusMeters": 20
+    "arrivalRadiusMeters": 9.144
   },
   "pirate": {
     "locations": {
