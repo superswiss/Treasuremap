@@ -8,7 +8,7 @@ const output=path.join(root,'dist');
 if(path.dirname(output)!==root||path.basename(output)!=='dist')throw Error('Invalid build target');
 await rm(output,{recursive:true,force:true});
 await mkdir(output,{recursive:true});
-for(const file of ['index.html','style.css','howell.css','app.js','setup.html','setup.js','setup.css','lib','adventures','assets/agents-of-howell-sneak.png','assets/quantum-chip-qr-sheet.svg','assets/steve-profile-green.png','assets/steve-profile-red.png','content/hunt-settings.json','content/steve-transmissions.json','audio/steve','audio/pirate']){
+for(const file of ['index.html','style.css','howell.css','app.js','setup.html','setup.js','setup.css','lib','adventures','assets/agents-of-howell-sneak.png','assets/quantum-chip-qr-sheet.svg','assets/steve-profile-green.png','assets/steve-profile-red.png','assets/fonts','content/hunt-settings.json','content/steve-transmissions.json','audio/steve','audio/pirate']){
   const target=path.join(output,file);await mkdir(path.dirname(target),{recursive:true});await cp(path.join(root,file),target,{recursive:true});
 }
 await writeFile(path.join(output,'.nojekyll'),'');

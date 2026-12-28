@@ -17,6 +17,7 @@ let stopMissionNarration=null;
 let riddleReplies=null, locationExpiry=null;
 let steveMessage=null, steveBannerTimeout=null;
 let journalAlert=null, journalBannerTimeout=null;
+let journalFragmentObserver=null;
 let rejectedPassphrase=null;
 let gameAudio=null, gameAudioReady=null, lastSweepTick=null, failedSweep=null;
 let surfaceMapSave=null;
@@ -35,7 +36,7 @@ modal.addEventListener('cancel',()=>queueMicrotask(updateCheckIn));
 function save(){try{localStorage.setItem(stateKey(),JSON.stringify(state));return true;}catch{notify('Progress could not be saved. Export a progress code before leaving this page.');return false;}}
 function load(h,mode){try{const saved=localStorage.getItem(storageKey(h.id,mode));return saved?validateState(JSON.parse(saved),hunts):freshState(h.id,mode);}catch{notify('The previous save could not be read. You can restore an exported progress code.');return freshState(h.id,mode);}}
 function clearMap(){map?.remove();map=null;mapMarkers=[];}
-function cleanup(){uiGeneration++;stopSweepUpdates();clearMap();resources.forEach(URL.revokeObjectURL);resources=[];stopMedia();stopMissionNarration?.();stopMissionNarration=null;document.querySelectorAll('audio').forEach(a=>a.pause());}
+function cleanup(){uiGeneration++;journalFragmentObserver?.disconnect();journalFragmentObserver=null;stopSweepUpdates();clearMap();resources.forEach(URL.revokeObjectURL);resources=[];stopMedia();stopMissionNarration?.();stopMissionNarration=null;document.querySelectorAll('audio').forEach(a=>a.pause());}
 function stopLocation(){if(watch!==null)navigator.geolocation?.clearWatch(watch);watch=null;position=null;clearTimeout(locationExpiry);updateCheckIn();}
 function stage(){return hunt?.stages[state.completed.length];}
 function answerFor(s){return state.mode==='demo'?(s.demoAnswer||s.answer):s.answer;}
@@ -299,6 +300,14 @@ function announceJournal(entry){
   const ready=unlockGameAudio();
   if(ready)ready.then(play);else play();
 }
+function markJournalEntryRead(entry){
+  const id=entry.dataset.journalEntry;
+  if(state.journalRead?.includes(id))return;
+  (state.journalRead??=[]).push(id);
+  entry.querySelector('.journal-unread-dot').hidden=true;
+  save();
+  updateJournalAlert();
+}
 function openJournalAlert(){
   if(journalAlert?.save!==state||hunt?.id!=='howell')return;
   const id=journalAlert.id;
@@ -308,9 +317,9 @@ function openJournalAlert(){
   renderGame();
   const entry=$(`#journal-entry-${id}`);
   if(!entry)return;
-  entry.open=true;
-  entry.querySelector('summary').focus({preventScroll:true});
+  entry.focus({preventScroll:true});
   entry.scrollIntoView({block:'start'});
+  markJournalEntryRead(entry);
 }
 on('#journal-banner','click',openJournalAlert);
 function missionHint(s){
@@ -1041,13 +1050,6 @@ function showHeatScanner(){
     <div class="heat-scanner-view">
     <video autoplay playsinline muted aria-label="Live camera preview"></video>
     <span class="heat-scanner-reticle" aria-hidden="true"></span>
-    <div class="heat-chip-tag" hidden>
-      <svg viewBox="0 0 140 126" aria-hidden="true">
-        <path class="chip-top" d="M4 34 42 6h94L98 34Z"/><path class="chip-side" d="M98 34 136 6v88l-38 28Z"/><path class="chip-face" d="M4 34h94v88H4Z"/>
-        <path class="chip-hidden-edges" d="M42 6v88h94M42 94 4 122"/>
-      </svg>
-      <div class="heat-chip-reading"><strong>Mega AI<br>Chip ${esc(s?.chipNumber)}</strong><span id="heat-chip-temperature">200°F</span></div>
-    </div>
     <div class="heat-scanner-label"><span>Howell Sneak</span><span class="heat-scanner-prototype">Heat Visor</span></div>
     </div><p class="fine" id="heat-scanner-status" role="status"></p>
     ${active?`<div class="row"><button id="initiate-cooling" class="mission-action" hidden>Cool chip</button>
@@ -1056,42 +1058,48 @@ function showHeatScanner(){
       ${state.mode==='field'?'<details id="heat-code-fallback"><summary>Enter a printed marker code</summary><form id="heat-code-form"><label for="heat-code">Marker code or link</label><input required id="heat-code" autocomplete="off"><button class="mission-action">Scan marker</button></form></details>':''}`:''}
     <button id="start-heat-camera" class="quiet" type="button">Start camera</button>`);
   const preview=modalBody.querySelector('.heat-scanner-view');
-  const video=preview.querySelector('video'), tag=preview.querySelector('.heat-chip-tag');
+  const video=preview.querySelector('video');
   const status=$('#heat-scanner-status'), start=$('#start-heat-camera');
   const cool=$('#initiate-cooling'), simulate=$('#demo-heat-signature');
-  const next=$('#scanner-next'), temperature=$('#heat-chip-temperature');
+  const next=$('#scanner-next'), visorLabel=preview.querySelector('.heat-scanner-prototype');
   const liveText=active?'Aim at the QR code on the Quantum AI chip.':'Camera preview';
-  let marker=null, updateOnClose=false;
-  function placeTag(){
-    if(!marker || !video.videoWidth){
-      tag.style.removeProperty('--tag-x');
-      tag.style.removeProperty('--tag-y');
-      return;
-    }
-    const scale=Math.max(preview.clientWidth/video.videoWidth,preview.clientHeight/video.videoHeight);
-    const x=(marker.x-video.videoWidth/2)*scale+preview.clientWidth/2;
-    const y=(marker.y-video.videoHeight/2)*scale+preview.clientHeight/2;
-    tag.style.setProperty('--tag-x',`clamp(5rem, ${x}px, calc(100% - 5rem))`);
-    tag.style.setProperty('--tag-y',`clamp(4rem, ${y}px, calc(100% - 4rem))`);
+  const session=new AbortController();
+  let stopCamera, hologram, loadingHologram, updateOnClose=false;
+  let demoView=false, tracked=false, arUnavailable=false;
+  stopHeatScanner=()=>{
+    session.abort();
+    stopCamera?.();
+    hologram?.dispose();
+    stopHeatScanner=null;
+  };
+  function loadHologram(){
+    loadingHologram??=import('./lib/heat-ar/qr-hologram.js').then(({createQRHologram})=>{
+      if(session.signal.aborted)return;
+      hologram=createQRHologram(preview,s.chipNumber,s.token);
+      return hologram;
+    }).catch(()=>{
+      if(!session.signal.aborted)arUnavailable=true;
+    });
+    return loadingHologram;
   }
   function update(message){
     const cooled=cooling?.phase==='cooled';
-    tag.hidden=!detected;
-    tag.classList.toggle('cooled',cooled);
-    temperature.textContent=cooled?'80°F':'200°F';
+    hologram?.setCooled(cooled);
     if(cool)cool.hidden=!detected||cooled;
     if(next)next.hidden=!cooled;
-    if(simulate)simulate.hidden=detected;
+    if(simulate)simulate.hidden=demoView||tracked||cooled;
     const fallback=$('#heat-code-fallback');
     if(fallback)fallback.hidden=detected;
-    placeTag();
-    const text=message||(cooled?'Cooling complete · 80°F':detected?`Mega AI Chip ${s.chipNumber} detected · 200°F`:liveText);
+    visorLabel.textContent=demoView?'Simulated view · drag to tilt':'Heat Visor';
+    const hint=arUnavailable?' · 3D preview unavailable':!tracked&&!demoView?' · Aim at the marker to see its hologram':'';
+    const text=message||(cooled?`Cooling complete · 80°F${hint}`:detected?`Mega AI Chip ${s.chipNumber} detected · 200°F${hint}`:liveText);
     if(status.textContent!==text)status.textContent=text;
   }
-  function detect(raw,center=null){
-    if(!active||!modal.open||stage()!==s||state.cooling!==cooling)return;
-    if(markerToken(raw)!==s.token){if(!detected)update('This QR code does not match this checkpoint.');return;}
-    marker=center;
+  function detect(raw,location,width,height){
+    if(!active||session.signal.aborted||stage()!==s||state.cooling!==cooling)return false;
+    if(markerToken(raw)!==s.token){if(!detected)update('This QR code does not match this checkpoint.');return false;}
+    const poseFound=location&&hologram?.track(location,width,height);
+    if(poseFound)tracked=true;
     if(!detected){
       detected=true;
       cooling.phase='detected';
@@ -1100,8 +1108,18 @@ function showHeatScanner(){
       announceSteve();
     }
     update();
+    return !location||Boolean(poseFound);
   }
-  if(simulate)simulate.onclick=()=>{detect(s.token);cool.focus();};
+  if(simulate)simulate.onclick=async()=>{
+    stopCamera?.();
+    demoView=true;
+    update('Loading simulated hologram…');
+    const ar=await loadHologram();
+    if(session.signal.aborted||!demoView)return;
+    ar?.demo();
+    detect(s.token);
+    cool.focus();
+  };
   on('#heat-code-form','submit',event=>{event.preventDefault();detect($('#heat-code').value);if(detected)cool.focus();});
   if(cool)cool.onclick=()=>{
     if(!detected||cooling.phase!=='detected'||state.cooling!==cooling)return;
@@ -1130,21 +1148,25 @@ function showHeatScanner(){
       update('Camera access requires HTTPS and a supported browser. You can enter the printed marker code.');
       return;
     }
+    demoView=false;
+    tracked=false;
+    hologram?.hide();
     const tracking=new AbortController();
     let stream, scanTimer;
     const stop=()=>{
-      if(stopHeatScanner!==stop)return;
-      stopHeatScanner=null;
+      if(stopCamera!==stop)return;
+      stopCamera=null;
       tracking.abort();
       clearTimeout(scanTimer);
       stream?.getTracks().forEach(track=>track.stop());
       video.srcObject=null;
       preview.classList.remove('live');
       start.hidden=false;
-      marker=null;
-      update();
+      tracked=false;
+      hologram?.hide();
+      if(!session.signal.aborted)update();
     };
-    stopHeatScanner=stop;
+    stopCamera=stop;
     start.hidden=true;
     update('Waiting for camera access…');
     try{
@@ -1163,9 +1185,10 @@ function showHeatScanner(){
         return;
       }
       // jsQR 1.4.0 is bundled locally so the camera scanner also works in browsers without BarcodeDetector.
-      await import('./lib/qr/jsQR.js');
+      await Promise.all([import('./lib/qr/jsQR.js'),loadHologram()]);
       if(tracking.signal.aborted)return;
       const frame=document.createElement('canvas'), context=frame.getContext('2d',{willReadFrequently:true});
+      let missed=0;
       const scan=()=>{
         if(tracking.signal.aborted||!modal.open)return;
         if(video.readyState>=2&&video.videoWidth){
@@ -1174,12 +1197,15 @@ function showHeatScanner(){
           if(frame.width!==width||frame.height!==height){frame.width=width;frame.height=height;}
           context.drawImage(video,0,0,width,height);
           const qr=globalThis.jsQR(context.getImageData(0,0,width,height).data,width,height,{inversionAttempts:'dontInvert'});
-          if(qr){
-            const {topLeftCorner:a,bottomRightCorner:b}=qr.location;
-            detect(qr.data,{x:(a.x+b.x)/(2*scale),y:(a.y+b.y)/(2*scale)});
+          if(qr&&detect(qr.data,qr.location,width,height)){
+            missed=0;
+          }else if(tracked&&++missed>=2){
+            tracked=false;
+            hologram?.hide();
+            update();
           }
         }
-        scanTimer=setTimeout(scan,180);
+        scanTimer=setTimeout(scan,90);
       };
       scan();
     }catch{
@@ -1336,28 +1362,39 @@ async function renderJournal(){
   const howell=hunt.id==='howell';
   const entries=journalEntries();
   const fragments=howell?hunt.stages.filter(s=>s.passphraseFragment):[];
-  const entryMarkup=(s,label)=>`<details id="journal-entry-${s.id}" class="journal-entry" data-journal-entry="${s.id}">
-    <summary><span class="journal-unread-dot" ${state.journalRead?.includes(s.id)?'hidden':''} role="img" aria-label="Unread"></span>${esc(label)}</summary>
-    ${s.passphraseFragment?`<p><code>${esc(s.passphraseFragment)}</code></p>`:`<span class="badge">${esc(s.artifact)}</span><p>${esc(state.mode==='demo'?s.demoText:s.text)}</p>`}
+  const unreadDot=s=>`<span class="journal-unread-dot" ${state.journalRead?.includes(s.id)?'hidden':''} role="img" aria-label="Unread"></span>`;
+  const entryMarkup=s=>`<details id="journal-entry-${s.id}" class="journal-entry" data-journal-entry="${s.id}">
+    <summary>${unreadDot(s)}${esc(s.title)}</summary>
+    <span class="badge">${esc(s.artifact)}</span><p>${esc(state.mode==='demo'?s.demoText:s.text)}</p>
     </details>`;
   const briefing=howell?`<details class="panel narrow"><summary>${esc(hunt.story.briefing.title)}</summary>${commanderBriefing()}</details>`:'';
+  const recovered=fragments.flatMap((s,i)=>entries.includes(s)?[`<li id="journal-entry-${s.id}" class="transmission-fragment" data-journal-entry="${s.id}" tabindex="-1">
+    <div class="transmission-fragment-meta"><span>Fragment ${i+1} · ${esc(s.short)}</span>${unreadDot(s)}</div>
+    <code>${esc(s.passphraseFragment)}</code>
+    </li>`]:[]);
   const fragmentPanel=howell?`<section id="journal-fragments" class="panel narrow"><h2>Transmission fragments</h2>
-    <p>Read the recovered pieces in order.</p>
-    ${fragments.map((s,i)=>entries.includes(s)?entryMarkup(s,`Fragment ${i+1} of ${fragments.length} · ${s.short}`):
-      `<p class="fine">Fragment ${i+1} of ${fragments.length} · Awaiting recovery</p>`).join('')}
+    <p class="transmission-count">${recovered.length} of ${fragments.length} recovered</p>
+    ${recovered.length?`<ol class="transmission-fragments">${recovered.join('')}</ol>`:'<p>Awaiting the first fragment.</p>'}
     ${state.cooling?.phase==='override'?'<button id="return-from-journal" class="quiet">Return to shutdown prompt</button>':''}
     </section>`:'';
-  const discoveries=howell?entries.filter(s=>!s.passphraseFragment).slice().reverse().map(s=>entryMarkup(s,s.title)).join(''):
+  const discoveries=howell?entries.filter(s=>!s.passphraseFragment).reverse().map(entryMarkup).join(''):
     hunt.stages.filter(s=>state.completed.includes(s.id)).map(s=>`<article class="journal-entry"><span class="badge">${esc(s.artifact)}</span><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></article>`).join('');
   $('#view').innerHTML=`${briefing}${fragmentPanel}<section class="panel narrow"><h2>Your discoveries</h2>${discoveries||'<p>Your first discovery is waiting. Complete a checkpoint to begin your journal.</p>'}</section><section class="panel narrow"><h3>Field notes</h3>${state.notes.map(n=>`<p>${esc(n.text)}<br><small>${new Date(n.at).toLocaleString()}</small></p>`).join('')}<form id="note-form"><label for="note">Add a note</label><textarea id="note" maxlength="3000" required></textarea><button style="margin-top:12px">Save note</button></form><label for="photo">Add a local photo (up to 8 MB)</label><input id="photo" type="file" accept="image/*"><p class="fine">Photos are journal memories, not checkpoint triggers. Export photos individually before clearing browser data.</p><div id="photos"></div></section>`;
-  for(const entry of document.querySelectorAll('[data-journal-entry]'))entry.addEventListener('toggle',()=>{
-    const id=entry.dataset.journalEntry;
-    if(generation!==uiGeneration||!entry.open||state.journalRead?.includes(id))return;
-    (state.journalRead??=[]).push(id);
-    entry.querySelector('.journal-unread-dot').hidden=true;
-    save();
-    updateJournalAlert();
+  for(const entry of document.querySelectorAll('details[data-journal-entry]'))entry.addEventListener('toggle',()=>{
+    if(generation===uiGeneration&&entry.open)markJournalEntryRead(entry);
   });
+  const visibleFragments=document.querySelectorAll('.transmission-fragment');
+  if(visibleFragments.length){
+    journalFragmentObserver=new IntersectionObserver((observations,observer)=>{
+      if(generation!==uiGeneration)return;
+      for(const {target,intersectionRatio} of observations){
+        if(intersectionRatio<.6)continue;
+        markJournalEntryRead(target);
+        observer.unobserve(target);
+      }
+    },{rootMargin:'-55px 0px 0px',threshold:.6});
+    visibleFragments.forEach(entry=>journalFragmentObserver.observe(entry));
+  }
   on('#return-from-journal','click',()=>openAdventureTool('mission','#shutdown-form'));
   on('#note-form','submit',e=>{e.preventDefault();if(state.notes.length>=200){notify('This journal already has 200 notes.');return;}const text=$('#note').value.trim();if(!text)return;state.notes.push({text,at:Date.now()});save();renderGame();});
   on('#photo','change',safeRun(async e=>{const file=e.target.files[0];if(file){await addPhoto(stateKey(),file);renderGame();}}));

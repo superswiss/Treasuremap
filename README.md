@@ -17,7 +17,7 @@ The server rebuilds `dist/` at startup. After changing source files, stop and re
 ## Try the game
 
 1. Start the **Operation STEVE** demo. Reply to STEVE’s location riddle using the demo answer in the chat.
-2. Choose **Simulate arrival**, then tap the check-in button when it appears. Open the Heat Scanner, simulate the marker scan, and tap **Cool chip**.
+2. Choose **Simulate arrival**, then tap the check-in button when it appears. In the Heat Scanner, **Simulate marker scan** opens a 3D preview you can drag to tilt. Tap **Cool chip** to see the hologram change. To try live AR in the demo, choose **Start camera** and scan the current stop’s QR code.
 3. Follow the route from the SNAVE briefing to Nosy T, Lake Mystery, and GATOR. The Journal receives shutdown passphrase fragments from Nosy T, the timed pool sensor sweep, and the Pool Control Cell. Follow the Journal alerts to read them in order, or use CipherWave during the override. Shut STEVE down before heading to The Enzone for the prize.
 4. Use **Journal** for discoveries, notes, and local photos. Use **Field kit → Export / restore progress** to move your save to another device. Download photos separately.
 
@@ -74,7 +74,7 @@ Official instructions: [Pages publishing sources](https://docs.github.com/en/pag
 - GPS checks require a fix less than 20 seconds old, reported accuracy within the configured radius, and a position within that radius. Inaccurate GPS may require an organizer override.
 - CipherWave uses audible dual tones, an opening synchronization tone, repeated characters, and a checksum. This is a game cipher, not encryption or hidden-in-music steganography. Its new v1 framing is not compatible with the older unframed proof of concept.
 - Microphone recording is capped at 60 seconds. Speaker-to-phone performance requires physical testing. Upload a WAV when reception fails. Very long encoded messages can exceed the recording cap.
-- The Heat Scanner reads QR codes locally using the bundled jsQR decoder. Players can also use the printed code or open the QR link in the phone’s camera app after confirming arrival.
+- The Heat Scanner reads QR codes locally using the bundled jsQR decoder. The 3D hologram follows the matching QR label as it moves or tilts and clears from view when the camera loses the marker. Printed codes and QR links also let players complete a scan after check-in when camera tracking is unavailable.
 - Old Howell saves carry over completed stops through Lake Mystery and journal notes. Saves beyond Lake Mystery resume at GATOR so the revised pool challenge can be played in order.
 - Progress, notes, and Journal read status use localStorage. Photos use IndexedDB. A 10-character code transfers gameplay progress, and a full backup also carries text notes and Journal read status. Save photos separately.
 - The organizer PIN and puzzle answers are visible in client files. The PIN is a convenience control, not a security boundary. Static route coordinates are public to anyone who downloads the app.

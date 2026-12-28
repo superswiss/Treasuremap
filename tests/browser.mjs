@@ -45,9 +45,18 @@ await context.addInitScript(rows=>{
     paint.fillStyle='white';
     paint.fillRect(0,0,320,240);
     const stream=canvas.captureStream(12);
-    window.drawTestMarker=()=>{
+    window.clearTestMarker=()=>{
+      paint.fillStyle='white';
+      paint.fillRect(0,0,320,240);
+    };
+    window.drawTestMarker=(angle=0)=>{
+      window.clearTestMarker();
+      paint.save();
+      paint.translate(163,113);
+      paint.rotate(angle);
       paint.fillStyle='black';
-      rows.forEach((row,y)=>[...row].forEach((bit,x)=>{if(bit==='1')paint.fillRect(100+x*6,50+y*6,6,6);}));
+      rows.forEach((row,y)=>[...row].forEach((bit,x)=>{if(bit==='1')paint.fillRect(-63+x*6,-63+y*6,6,6);}));
+      paint.restore();
     };
     return stream;
   };
@@ -141,9 +150,11 @@ try{
     await click('Open Heat Scanner');
     assert.equal(await page.locator('#initiate-cooling').isVisible(),false);
     await click('Simulate marker scan');
-    await page.locator('.heat-chip-tag').waitFor();
+    const hologram=page.locator('canvas.heat-scanner-hologram[data-tracking="demo"]');
+    await hologram.waitFor();
+    assert.equal(await hologram.getAttribute('data-temperature'),'200');
     await click('Cool chip');
-    assert.equal(await page.locator('#heat-chip-temperature').textContent(),'80°F');
+    assert.equal(await hologram.getAttribute('data-temperature'),'80');
     await page.locator('#scanner-steve-banner').waitFor();
     if(stop.id==='security'){
       const fragmentAlert=page.locator('#scanner-journal-banner');
@@ -151,6 +162,8 @@ try{
       await fragmentAlert.click();
       const entry=page.locator('#journal-entry-security');
       await entry.locator('code').waitFor();
+      assert.equal(await page.locator('#journal-fragments details').count(),0);
+      assert.equal(await page.locator('#journal-fragments [data-journal-entry]').count(),1);
       assert.equal(await entry.locator('code').textContent(),settings.howell.shutdownPhrase.split(' ')[0]);
       await entry.locator('.journal-unread-dot').waitFor({state:'hidden'});
       await page.reload();
@@ -193,10 +206,12 @@ try{
       assert.equal(await entries.count(),3);
       const parts=[];
       for(const entry of await entries.all()){
-        await entry.locator('summary').click();
+        assert.equal(await entry.locator('code').isVisible(),true);
         parts.push(await entry.locator('code').textContent());
       }
       assert.equal(parts.join(' '),settings.howell.shutdownPhrase);
+      assert.equal(await page.evaluate(async()=>(await document.fonts.load('16px Silkscreen')).length),1);
+      await page.locator('#journal-fragments').screenshot({path:'test-results/transmission-fragments-mobile.png'});
       await click('Return to shutdown prompt');
       await click('Open CipherWave');
       await click('Decode Agency signal');
@@ -292,9 +307,14 @@ try{
   await click('Scan marker');
   assert.equal(await page.locator('#initiate-cooling').isVisible(),false);
   await page.evaluate(()=>window.drawTestMarker());
-  await page.locator('.heat-chip-tag').waitFor();
-  assert.match(await page.locator('.heat-chip-tag').getAttribute('style'),/--tag-x/);
+  const liveHologram=page.locator('canvas.heat-scanner-hologram[data-tracking="marker"]');
+  await liveHologram.waitFor();
+  await page.evaluate(()=>window.clearTestMarker());
+  await liveHologram.waitFor({state:'hidden'});
+  await page.evaluate(()=>window.drawTestMarker(.26));
+  await liveHologram.waitFor();
   await click('Cool chip');
+  assert.equal(await liveHologram.getAttribute('data-temperature'),'80');
   await click('Read next clue →');
   await page.getByText('Find Nosy T',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
