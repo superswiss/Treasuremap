@@ -21,6 +21,7 @@ The Journal receives passphrase pieces at Nosy T, after the sensor sweep, and at
 - [ ] Print one Quantum AI chip prop per mission stop. Choose the printable design or supply the model file.
 - [ ] Print the [three ready-to-use Heat Scanner QR codes](../assets/quantum-chip-qr-sheet.svg) for Nosy T, Lake Mystery, and GATOR. Mount each label on its matching chip and keep the white border around the code.
 - [ ] Make labels for SNAVE, Pool Data Center, Pool Control Cell, and The Enzone using **Organizer access → Printable marker links** on the deployed site. Include the plain marker codes under the QR labels for manual entry.
+- [ ] Verify that the Heat Scanner accepts the correct QR code at each stop. If separate codes are unnecessary, use one shared QR code and verify it at every stop.
 - [ ] Mount each QR on its matching chip. Walk the route and try each physical QR in the Heat Scanner on the phones players will use.
 - [ ] Walk-test the configured pins for SNAVE, Nosy T, Lake Mystery, GATOR, the pool, Alpha/Bravo/Charlie, the Pool Control Cell, and The Enzone.
 - [ ] Walk-test the 10-yard check-in radius and the 180-second pool sweep. Place pool props and sensor stops on approved paths away from water and equipment.
