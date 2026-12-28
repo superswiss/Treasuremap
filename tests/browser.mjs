@@ -194,6 +194,9 @@ try{
       const preOverridePalette=await chat.evaluate(node=>getComputedStyle(node).backgroundImage);
       await click('Open incoming transmission');
       await page.locator('[data-story-audio][src$="06-steve-override.wav"]').waitFor();
+      const agency=page.locator('.steve-message.agency').filter({has:page.locator('[data-story-audio][src$="06a-independent-signal.wav"]')});
+      await agency.waitFor();
+      assert.equal(await agency.evaluate(node=>getComputedStyle(node).backgroundColor),'rgb(16, 46, 37)');
       assert.equal(await avatar.getAttribute('src'),'assets/steve-profile-red.png');
       await page.waitForFunction(()=>document.querySelector('.steve-channel-icon').naturalWidth>0);
       assert.equal(await chat.evaluate(node=>node.style.getPropertyValue('--steve-heat')),'100%');

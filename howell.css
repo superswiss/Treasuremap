@@ -444,6 +444,13 @@ html[data-adventure="howell"][data-palette] .steve-chat-head button.steve-read-c
   border-radius: 12px 2px 12px 12px;
   background: var(--chat-player);
 }
+.steve-message.agency {
+  --chat-muted: #a1dfb9;
+  --chat-glow: #90fcb3;
+  border-color: #538e70;
+  background: #102e25;
+  color: #e3fff0;
+}
 .steve-message p { margin: 4px 0 0; line-height: 1.47; white-space: pre-line; }
 .steve-compose {
   display: grid;

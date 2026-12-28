@@ -378,7 +378,7 @@ function renderHowellMission(view,s){
   const previous=hunt.stages[state.completed.length-1];
   const agent=(message,extra='')=>`<article class="steve-message" tabindex="-1" ${extra}><span class="chat-author">STEVE</span><p>${esc(message)}</p></article>`;
   const reply=message=>`<article class="steve-message player"><span class="chat-author">You</span><p>${esc(message)}</p></article>`;
-  const story=(message,sender='STEVE')=>message?`<article class="steve-message" tabindex="-1"><span class="chat-author">${sender}</span><p>${esc(message.text)}</p>${message.audio?`<audio data-story-audio controls preload="none" aria-label="${esc(message.title)}" src="${esc(message.audio)}"></audio>`:''}</article>`:'';
+  const story=(message,sender='STEVE')=>message?`<article class="steve-message${sender==='Agency'?' agency':''}" tabindex="-1"><span class="chat-author">${sender}</span><p>${esc(message.text)}</p>${message.audio?`<audio data-story-audio controls preload="none" aria-label="${esc(message.title)}" src="${esc(message.audio)}"></audio>`:''}</article>`:'';
   const prize=settings.howell.prize?.trim();
   const victory=`All Mega AI chips are stable. ${state.mode==='demo'&&prize?'Your demo prize is ready.':prize||'[Prize and hiding spot pending]'}`;
   const attempts=riddleReplies?.save===state&&riddleReplies.stage===s?.id?riddleReplies.attempts:[];
